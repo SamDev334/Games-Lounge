@@ -310,6 +310,7 @@
     S.onResize = () => { if (S) { syncTabs(); S.placeStage(); } }; window.addEventListener('resize', S.onResize);
     renderPanel();
     S.clockIv = setInterval(clockTick, 100);
+    if (window.ChessCoaches) S.unVoice = window.ChessCoaches.Voice.on(() => S && renderVoiceBox());
     if (Core.Social) S.unSocial = Core.Social.on(() => { if (S && S.tab === 'online') renderPanel(); });
     if (Core.pendingRoom && Core.pendingRoom.game === 'chess') { const inv = Core.pendingRoom; Core.pendingRoom = null; setMode('online'); joinRoom(inv); }
   }
@@ -319,6 +320,7 @@
       window.removeEventListener('resize', S.onResize);
       S.token++; AI.cancel(); Coach.cancel(); clearInterval(S.autoTimer); clearInterval(S.clockIv); clearInterval(S.typeIv); window.ChessCoaches && window.ChessCoaches.Voice.stop();
       if (S.unSocial) S.unSocial();
+      if (S.unVoice) S.unVoice();
       if (S.online) cleanupOnline();
     }
     S = null;
@@ -557,6 +559,26 @@
     const P = persona(), V = CC().Voice; V.on = S.voiceOn;
     const go = () => V.speak(text, P, { start: () => S && S.stageAv && S.stageAv.classList.add('talk'), end: () => S && S.stageAv && S.stageAv.classList.remove('talk') });
     if (P.bark && S.voiceOn) { Core.snd('woof'); setTimeout(go, 420); } else go();
+  }
+  /** situação da voz natural (Piper) do treinador escolhido */
+  function renderVoiceBox() {
+    const box = S && S.voiceBox; if (!box || !box.isConnected) return;
+    const K = CC(), V = K.Voice, P = persona(), st = V.status(P);
+    const nm = P.voice.piper ? K.PIPER[P.voice.piper].name : '';
+    box.innerHTML = '';
+    const test = h('button', { class: 'btn sm', onclick: () => speak(K.fill(P.hi[0], { nome: playerName() })) }, '▶ Ouvir');
+    if (st === 'ready') { V.warm(P); box.append(...[h('div', { class: 'vb ok' }, `🎙️ Voz natural instalada · ${nm} (Piper)`), V.slow() ? h('div', { class: 'small muted' }, 'Seu aparelho está demorando para gerar a voz natural; por enquanto uso a voz do aparelho para não atrasar o jogo.') : null, test].filter(Boolean)); }
+    else if (st === 'loading') {
+      const pct = Math.round(V.progress(P) * 100);
+      box.append(h('div', { class: 'vb' }, `⬇️ Baixando a voz natural ${nm}… ${pct}%`), h('div', { class: 'vbar' }, h('i', { style: { width: pct + '%' } })));
+    } else if (st === 'missing') box.append(
+      h('div', { class: 'vb' }, '🎙️ Voz natural (neural, código aberto)'),
+      h('div', { class: 'small muted' }, `Baixe uma vez (~${K.PIPER[P.voice.piper].mb} MB) e ela fica guardada neste navegador. Até lá, uso a voz do aparelho.`),
+      h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn sm primary', onclick: () => V.download(P) }, `⬇️ Baixar voz ${nm}`), test));
+    else if (st === 'female') box.append(h('div', { class: 'vb' }, '🎙️ Voz natural do seu aparelho'),
+      h('div', { class: 'small muted' }, 'O Piper ainda não tem voz feminina em português. No Edge/Windows (vozes "Natural") e no Android (Google) a voz soa bem humana.'), test);
+    else box.append(h('div', { class: 'small muted' }, 'Este navegador não suporta a voz natural; usando a voz do aparelho.'), test);
+    if (V.loadErr) box.append(h('div', { class: 'small bad', style: { marginTop: '4px' } }, 'Não foi possível baixar a voz: ' + V.loadErr));
   }
   function coachSay(msg) {
     S.stageMsg = msg; renderStage(msg);
@@ -843,9 +865,10 @@
         h('div', { class: 'small muted', style: { marginBottom: '8px' } }, 'Jogue contra o treinador: a cada lance seu ele explica o que você fez, diz se foi certo, aponta aberturas e gambitos e mostra o melhor caminho.'),
         pick, h('div', { class: 'small muted', style: { margin: '10px 0 6px' } }, 'Nível do treinador:'), lvls,
         h('label', { class: 'row small', style: { marginTop: '10px' } }, h('span', { class: 'switch' }, vs, h('i')), h('span', null, '🔊 Voz do treinador')),
+        S.voiceBox = h('div', { class: 'voicebox' }),
         h('button', { class: 'btn primary block', style: { marginTop: '10px' }, onclick: () => newGame() }, '▶ Nova aula')),
         h('div', { class: 'panel' }, h('h3', null, '📜 Histórico da aula'), S.coachEl));
-      renderCoach();
+      renderCoach(); renderVoiceBox();
     }
     const tcName = () => (TCS.find(t => t[0] === S.tc) || TCS[0])[1];
     const sumTxt = () => `${LV[S.level].name} · ${S.colorPref === 'w' ? 'Brancas' : S.colorPref === 'b' ? 'Pretas' : 'Sorteio'} · ${tcName()}`;
