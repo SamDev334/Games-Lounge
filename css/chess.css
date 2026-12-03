@@ -179,8 +179,8 @@
 @media (min-width: 900px) {
   .chess-wrap { grid-template-columns: minmax(0, 1fr) 400px; align-items: start; padding-top: 16px; }
   .chess-main { position: sticky; top: 70px; }
-  .board-holder { width: min(100%, calc(100vh - 230px)) !important; }
-  .cbar, .cstatus { max-width: none; width: min(100%, calc(100vh - 230px)); }
+  .board-holder { width: min(100%, calc(100vh - 300px)) !important; }
+  .cbar { max-width: none; width: min(100%, calc(100vh - 300px)); }
 }
 
 /* ===== Relógio e controle de tempo ===== */
@@ -292,3 +292,74 @@
 [data-pieces=outline] .pc.b svg { fill: rgba(0, 0, 0, .22); stroke: #111; stroke-width: 4.2; } [data-pieces=outline] .pc.b svg .d { stroke: #111; } [data-pieces=outline] .pc.b svg .e { fill: #111; }
 [data-pieces=outline] .pc.w { filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000); } [data-pieces=outline] .pc.b { filter: drop-shadow(0 0 1.5px #fff8); }
 .cbar .av.coachav { padding: 0; overflow: hidden; background: #1b2133; } .cbar .av.coachav svg { width: 100%; height: 100%; display: block; }
+
+/* ===================== Visual minimalista (v2.2) ===================== */
+/* entrada da tela */
+.chess-wrap.enter .chess-main { animation: cfadeup .55s cubic-bezier(.2, .8, .2, 1) both; }
+.chess-wrap.enter .chess-side { animation: cfadeup .55s .12s cubic-bezier(.2, .8, .2, 1) both; }
+.chess-wrap.enter .cside-body > * { animation: cfadeup .5s cubic-bezier(.2, .8, .2, 1) both; }
+.chess-wrap.enter .cside-body > *:nth-child(2) { animation-delay: .2s; } .chess-wrap.enter .cside-body > *:nth-child(3) { animation-delay: .28s; } .chess-wrap.enter .cside-body > *:nth-child(4) { animation-delay: .36s; }
+@keyframes cfadeup { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.board.intro .pc { animation: pcintro .5s cubic-bezier(.2, .9, .3, 1.15) both; }
+@keyframes pcintro { from { opacity: 0; transform: translateY(-38%) scale(.86); } to { opacity: 1; transform: none; } }
+
+/* barras dos jogadores: mais leves */
+.cbar { background: rgba(255, 255, 255, .03); border-color: transparent; padding: 5px 8px; border-radius: 12px; }
+.cbar .av { width: 34px; height: 34px; font-size: 19px; border-width: 1.5px; }
+.cbar.turn { border-color: transparent; box-shadow: inset 3px 0 0 var(--gold); background: rgba(233, 196, 106, .07); }
+.cbar .nm { font-size: 14.5px; }
+
+/* status em "pill" */
+.cstatus { display: flex; justify-content: center; }
+.cstatus:not(.empty) > * { position: relative; }
+.cstatus:not(.empty) { width: auto; max-width: 640px; padding: 5px 14px 5px 10px; border-radius: 999px; background: rgba(255, 255, 255, .045); align-self: center; gap: 8px; align-items: center; font-weight: 600; font-size: 14px; color: var(--text); transition: background .25s, color .25s; }
+.cstatus.empty { min-height: 0; padding: 0; }
+.cstatus .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .15); }
+.cstatus .dot.w { background: #f3efe4; } .cstatus .dot.b { background: #26262d; box-shadow: 0 0 0 2px rgba(255, 255, 255, .35); }
+.cstatus.mine { background: rgba(233, 196, 106, .14); color: var(--gold); }
+.cstatus.mine .dot { animation: dotpulse 1.4s ease-in-out infinite; }
+@keyframes dotpulse { 50% { box-shadow: 0 0 0 5px rgba(233, 196, 106, .18); } }
+.cstatus.alert { background: rgba(239, 68, 68, .16); color: #ff8a8a; animation: none; }
+
+/* barra de ferramentas */
+.ctools { width: 100%; max-width: 640px; display: flex; gap: 2px; padding: 4px; border-radius: 16px; background: rgba(255, 255, 255, .035); }
+.ctools.hide { display: none; }
+.ct { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px 6px; border: 0; background: transparent; color: var(--text); border-radius: 12px; cursor: pointer; transition: background .15s, transform .12s; }
+.ct:hover { background: rgba(255, 255, 255, .08); } .ct:active { transform: scale(.9); }
+.ct .ci { font-size: 18px; line-height: 1; } .ct small { font-size: 10.5px; color: var(--muted); letter-spacing: .02em; }
+.ct.danger:hover { background: rgba(239, 68, 68, .16); }
+
+/* abas com indicador deslizante */
+.ctabs { position: relative; padding: 4px; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .06); }
+.ctabs .ind { position: absolute; top: 4px; bottom: 4px; left: 0; width: 0; border-radius: 999px; background: linear-gradient(180deg, #f6dc8e, var(--gold)); box-shadow: 0 3px 10px rgba(233, 196, 106, .3); transition: transform .34s cubic-bezier(.3, .9, .3, 1), width .34s cubic-bezier(.3, .9, .3, 1); }
+.ctabs button { position: relative; z-index: 1; background: transparent !important; box-shadow: none !important; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; transition: color .25s; }
+.ctabs button.active { color: #2a1d02; font-weight: 600; }
+.ctabs .ti { font-size: 15px; line-height: 1.1; } .ctabs .tl { font-size: 11.5px; }
+
+/* painéis laterais mais limpos */
+.chess-side .panel { background: rgba(255, 255, 255, .032); border-color: rgba(255, 255, 255, .065); border-radius: 18px; }
+.cfold { padding: 0; overflow: hidden; }
+.cfold summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 13px 14px; cursor: pointer; user-select: none; }
+.cfold summary::-webkit-details-marker { display: none; }
+.cfold .cf-t { font-weight: 600; font-size: 15px; } .cfold .cf-s { flex: 1; text-align: right; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfold .cf-ch { width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translateY(-2px); transition: transform .25s; flex: none; }
+.cfold[open] .cf-ch { transform: rotate(-135deg) translateY(-1px); }
+.cfold .cf-body { padding: 0 14px 14px; }
+.cfold[open] .cf-body { animation: cfadeup .3s ease-out; }
+.cf-lab { font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 14px 0 7px; }
+.tc-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.tc-row::-webkit-scrollbar { display: none; }
+.tc-row .tc-item { flex: none; min-width: 66px; padding: 7px 10px; border-width: 1.5px; scroll-snap-align: start; }
+.tc-row .tc-item b { font-size: 13.5px; } .tc-row .tc-item span { font-size: 9.5px; }
+.cmoves .moves { max-height: 220px; }
+.moves .mv { transition: background .2s; }
+
+/* movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+  .chess-wrap.enter *, .board.intro .pc, .cstatus.mine .dot, .pc.land, .cs-av, .cf { animation: none !important; }
+  .ctabs .ind { transition: none; }
+}
+@media (min-width: 900px) {
+  .ctools { width: min(100%, calc(100vh - 300px)); max-width: none; }
+  .chess-side .coach-stage { width: 100%; max-width: none; }
+}

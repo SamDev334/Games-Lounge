@@ -243,6 +243,13 @@
       this.el.dataset.theme = theme; this.el.dataset.pieces = pieces;
       this.el.classList.toggle('nocoords', !coords);
     }
+    /** entrada das peças (onda suave, fileira por fileira) */
+    intro() {
+      this.el.classList.remove('intro'); void this.el.offsetWidth;
+      this.els.forEach((el, sq) => { const [c, r] = this.colRow(sq); el.style.animationDelay = ((r < 4 ? r : 7 - r) * 60 + c * 16) + 'ms'; });
+      this.el.classList.add('intro'); clearTimeout(this.introT);
+      this.introT = setTimeout(() => { this.el.classList.remove('intro'); this.els.forEach(el => { el.style.animationDelay = ''; }); }, 1200);
+    }
     shake() { this.el.classList.remove('shake'); void this.el.offsetWidth; this.el.classList.add('shake'); }
   }
 
@@ -283,17 +290,24 @@
     S.status = h('div', { class: 'cstatus' });
     S.holder = h('div', { class: 'board-holder' }, S.board.el);
     S.panel = h('div', { class: 'cside-body' });
-    S.tabs = h('div', { class: 'seg full' },
-      [['play', '♟ Jogar'], ['coach', '🧑‍🏫 Treinador'], ['tutorial', '🎓 Aberturas'], ['style', '🎨 Estilos'], ['online', '🌐 Online']].map(([k, t]) =>
-        h('button', { dataset: { k }, class: k === 'play' ? 'active' : '', onclick: () => setMode(k) }, t)));
+    S.tabs = h('div', { class: 'seg full ctabs' }, h('i', { class: 'ind' }),
+      [['play', '♟', 'Jogar'], ['coach', '🧑‍🏫', 'Treinador'], ['tutorial', '🎓', 'Aberturas'], ['style', '🎨', 'Estilos'], ['online', '🌐', 'Online']].map(([k, ic, t]) =>
+        h('button', { dataset: { k }, class: k === 'play' ? 'active' : '', onclick: () => setMode(k) }, h('span', { class: 'ti' }, ic), h('span', { class: 'tl' }, t))));
+    S.tools = h('div', { class: 'ctools' });
 
     root.append(
       Core.topbar('XADREZ'),
       h('div', { class: 'chess-wrap' },
-        h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status, S.stage = h('div', { class: 'coach-stage hide' })),
-        h('div', { class: 'chess-side' }, S.tabs, S.panel)));
+        h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status, S.tools, S.stage = h('div', { class: 'coach-stage hide' })),
+        S.side = h('div', { class: 'chess-side' }, S.tabs, S.panel)));
 
     newGame(true);
+    const wrap = root.querySelector('.chess-wrap'); if (wrap) { wrap.classList.add('enter'); setTimeout(() => wrap.classList.remove('enter'), 1400); }
+    requestAnimationFrame(() => S && syncTabs());
+    // em telas largas o balão do treinador fica no topo da coluna lateral (sempre visível)
+    S.placeStage = () => { if (!S) return; const wide = window.innerWidth >= 900, main = root.querySelector('.chess-main'); if (wide && S.stage.parentNode !== S.side) S.side.prepend(S.stage); else if (!wide && S.stage.parentNode !== main) main.append(S.stage); };
+    S.placeStage();
+    S.onResize = () => { if (S) { syncTabs(); S.placeStage(); } }; window.addEventListener('resize', S.onResize);
     renderPanel();
     S.clockIv = setInterval(clockTick, 100);
     if (Core.Social) S.unSocial = Core.Social.on(() => { if (S && S.tab === 'online') renderPanel(); });
@@ -302,6 +316,7 @@
 
   function unmount() {
     if (S) {
+      window.removeEventListener('resize', S.onResize);
       S.token++; AI.cancel(); Coach.cancel(); clearInterval(S.autoTimer); clearInterval(S.clockIv); clearInterval(S.typeIv); window.ChessCoaches && window.ChessCoaches.Voice.stop();
       if (S.unSocial) S.unSocial();
       if (S.online) cleanupOnline();
@@ -309,7 +324,11 @@
     S = null;
   }
 
-  function syncTabs() { Core.$$('button', S.tabs).forEach(b => b.classList.toggle('active', b.dataset.k === S.tab)); }
+  function syncTabs() {
+    Core.$$('button', S.tabs).forEach(b => b.classList.toggle('active', b.dataset.k === S.tab));
+    const act = S.tabs.querySelector('button.active'), ind = S.tabs.querySelector('.ind');
+    if (act && ind) { ind.style.width = act.offsetWidth + 'px'; ind.style.transform = `translateX(${act.offsetLeft}px)`; }
+  }
   function setMode(k) {
     // "Estilos" é só um painel: não muda o modo de jogo (o jogo continua jogável)
     if (k === 'style') { S.tab = 'style'; syncTabs(); renderPanel(); return; }
@@ -402,10 +421,10 @@
     c.last = now; updateClockUI();
   }
   function tcPicker() {
-    const wrap = h('div', { class: 'tc-grid' });
+    const wrap = h('div', { class: 'tc-grid tc-row' });
     TCS.forEach(([k, big, cat]) => wrap.append(h('button', {
       class: 'tc-item' + (S.tc === k ? ' active' : ''),
-      onclick: e => { S.tc = k; saveChess(); Core.$$('.tc-item', wrap).forEach(x => x.classList.remove('active')); e.currentTarget.classList.add('active'); }
+      onclick: e => { S.tc = k; saveChess(); Core.$$('.tc-item', wrap).forEach(x => x.classList.remove('active')); e.currentTarget.classList.add('active'); S.onCfg && S.onCfg(); }
     }, h('b', null, big), h('span', null, cat))));
     return wrap;
   }
@@ -425,7 +444,9 @@
     if (hl) S.last = [hl.from, hl.to];
     S.board.setFlipped(S.humanColor === 1);
     S.board.setPosition(S.game.pos.b, null, false);
+    S.board.intro();
     refreshMarks(); updateBars(); updateStatus();
+    if (S.panel && S.mode === 'play' && S.tab !== 'style') renderPanel();
     if (!initial || true) maybeAI();
   }
   function restorePlayBoard() {
@@ -663,6 +684,7 @@
     const flag = E.mFlag(hl.m);
     if (/[+#]$/.test(hl.san)) Core.snd('check'); else if (E.mPromo(hl.m)) Core.snd('promote'); else if (hl.cap) Core.snd('capture'); else if (flag === 3 || flag === 4) Core.snd('castle'); else Core.snd('move');
     refreshMarks(); updateBars(); updateStatus(); updateMoves();
+    if (g.history.length <= 2) { const fd = S.panel && S.panel.querySelector('.cfold'); if (fd && fd.open) fd.open = false; }   // partida começou: recolhe os ajustes
     const st = g.status();
     if (st.over) { S.over = true; updateStatus(); setTimeout(() => finish(st), 450); return; }
     maybeAI();
@@ -764,8 +786,11 @@
     else if (S.online && !S.online.live) t = '⏳ Aguardando ' + S.online.oppName + '…';
     else if (S.mode === 'play' || S.online) t = (pos.turn === S.humanColor ? 'Sua vez' : (S.online ? 'Vez de ' + S.online.oppName : 'Vez da IA')) + (pos.inCheck() ? ' — XEQUE!' : '');
     else t = '';
-    S.status.textContent = t;
+    S.status.innerHTML = '';
+    if (t) S.status.append(h('i', { class: 'dot ' + (pos.turn ? 'b' : 'w') }), h('span', null, t));
     S.status.classList.toggle('alert', !S.over && pos.inCheck());
+    S.status.classList.toggle('mine', !S.over && !S.thinking && t && pos.turn === S.humanColor && (S.mode === 'play' || !!S.online));
+    S.status.classList.toggle('empty', !t);
   }
   function updateMoves() {
     if (!S.movesEl) return;
@@ -783,8 +808,18 @@
     S.panel.innerHTML = '';
     if (S.tab === 'style') panelStyle(); else if (S.mode === 'play') panelPlay(); else if (S.mode === 'tutorial') panelTutorial(); else panelOnline();
     S.topBar.classList.toggle('hide', S.mode === 'tutorial'); S.botBar.classList.toggle('hide', S.mode === 'tutorial');
+    renderTools();
     if (S.mode === 'play' || S.mode === 'online') { updateBars(); updateMoves(); }
     updateStatus();
+  }
+  function renderTools() {
+    const t = S.tools; if (!t) return;
+    t.innerHTML = '';
+    const show = S.mode === 'play' && !S.online;
+    t.classList.toggle('hide', !show); if (!show) return;
+    const tb = (ic, lab, fn, cls) => h('button', { class: 'ct ' + (cls || ''), title: lab, onclick: fn }, h('span', { class: 'ci' }, ic), h('small', null, lab));
+    t.append(tb('＋', 'Nova', () => newGame()), tb('↶', 'Voltar', undo), tb('💡', 'Dica', hint), tb('⇅', 'Girar', () => { S.board.setFlipped(!S.board.flipped); updateBars(); }),
+      tb('🤝', 'Empate', offerDraw), tb('📋', 'PGN', copyPGN), tb('🏳', 'Desistir', resign, 'danger'));
   }
   function saveChess() { Core.store.set('chess', { level: S.level, color: S.colorPref, style: S.style, tc: S.tc, persona: S.persona, voice: S.voiceOn }); }
 
@@ -793,9 +828,9 @@
     const lvLabel = h('div', { class: 'lvl-label' });
     const setLbl = () => { const l = LV[S.level]; lvLabel.innerHTML = `<b>Nível ${S.level + 1}</b> · ${l.name} <span class="muted">(~${l.elo} Elo)</span>`; };
     setLbl();
-    const slider = h('input', { type: 'range', min: 0, max: LV.length - 1, value: S.level, oninput: e => { S.level = +e.target.value; setLbl(); saveChess(); updateBars(); } });
+    const slider = h('input', { type: 'range', min: 0, max: LV.length - 1, value: S.level, oninput: e => { S.level = +e.target.value; setLbl(); saveChess(); updateBars(); S.onCfg && S.onCfg(); } });
     const colorSeg = h('div', { class: 'seg full' }, [['w', '⚪ Brancas'], ['r', '🎲 Sorteio'], ['b', '⚫ Pretas']].map(([k, t]) =>
-      h('button', { class: S.colorPref === k ? 'active' : '', onclick: e => { S.colorPref = k; saveChess(); Core.$$('button', colorSeg).forEach(b => b.classList.remove('active')); e.currentTarget.classList.add('active'); } }, t)));
+      h('button', { class: S.colorPref === k ? 'active' : '', onclick: e => { S.colorPref = k; saveChess(); Core.$$('button', colorSeg).forEach(b => b.classList.remove('active')); e.currentTarget.classList.add('active'); S.onCfg && S.onCfg(); } }, t)));
     S.movesEl = h('div', { class: 'moves' });
     if (S.coach) {
       const K = CC();
@@ -812,21 +847,20 @@
         h('div', { class: 'panel' }, h('h3', null, '📜 Histórico da aula'), S.coachEl));
       renderCoach();
     }
-    S.panel.append(
-      h('div', { class: 'panel' }, h('h3', null, '⏱ Tempo de jogo'), tcPicker(), h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Vale a partir da próxima partida. Formato "5 | 3" = 5 minutos + 3 segundos por lance.')),
-      h('div', { class: 'panel' }, h('h3', null, 'Partida'),
-        lvLabel, slider, h('div', { class: 'row sb small muted', style: { marginTop: '4px' } }, h('span', null, 'Iniciante'), h('span', null, 'Máximo')),
-        h('div', { style: { height: '12px' } }), colorSeg,
-        h('button', { class: 'btn primary block', style: { marginTop: '12px' }, onclick: () => newGame() }, '▶ Nova partida')),
-      h('div', { class: 'panel' }, h('h3', null, 'Controles'),
-        h('div', { class: 'ctl-grid' },
-          h('button', { class: 'btn sm', onclick: undo }, '↶ Desfazer'),
-          h('button', { class: 'btn sm', onclick: hint }, '💡 Dica'),
-          h('button', { class: 'btn sm', onclick: () => { S.board.setFlipped(!S.board.flipped); updateBars(); } }, '⇅ Girar'),
-          h('button', { class: 'btn sm', onclick: offerDraw }, '🤝 Empate'),
-          h('button', { class: 'btn sm', onclick: copyPGN }, '📋 PGN'),
-          h('button', { class: 'btn sm danger', onclick: resign }, '🏳 Desistir'))),
-      h('div', { class: 'panel' }, h('h3', null, 'Lances'), S.movesEl));
+    const tcName = () => (TCS.find(t => t[0] === S.tc) || TCS[0])[1];
+    const sumTxt = () => `${LV[S.level].name} · ${S.colorPref === 'w' ? 'Brancas' : S.colorPref === 'b' ? 'Pretas' : 'Sorteio'} · ${tcName()}`;
+    const sumEl = h('span', { class: 'cf-s' }, sumTxt());
+    S.onCfg = () => { sumEl.textContent = sumTxt(); };
+    const inGame = S.game.history.length > 0 && !S.over;
+    const fold = h('details', { class: 'cfold panel' },
+      h('summary', null, h('span', { class: 'cf-t' }, S.coach ? 'Ajustes da aula' : 'Nova partida'), sumEl, h('i', { class: 'cf-ch' })),
+      h('div', { class: 'cf-body' },
+        S.coach ? null : h('div', null, lvLabel, slider, h('div', { class: 'row sb small muted', style: { marginTop: '2px' } }, h('span', null, 'Iniciante'), h('span', null, 'Máximo'))),
+        h('div', { class: 'cf-lab' }, 'Cor das peças'), colorSeg,
+        h('div', { class: 'cf-lab' }, 'Tempo'), tcPicker(),
+        S.coach ? null : h('button', { class: 'btn primary block', style: { marginTop: '12px' }, onclick: () => newGame() }, inGame ? '↻ Recomeçar com estes ajustes' : '▶ Começar partida')));
+    if (!inGame) fold.open = true;
+    S.panel.append(fold, h('div', { class: 'panel cmoves' }, h('h3', null, 'Lances'), S.movesEl));
     updateMoves();
   }
   async function undo() {
