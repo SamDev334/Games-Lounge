@@ -5,7 +5,7 @@
   'use strict';
   const Core = {};
   window.Core = Core;
-  Core.VERSION = '2.0 · 24/11/2026';
+  Core.VERSION = '2.1 · 03/12/2026';
 
   Core.$ = (s, r) => (r || document).querySelector(s);
   Core.$$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -74,12 +74,44 @@
     const g = c.createGain(); g.gain.value = vol || 0.2;
     s.connect(f).connect(g).connect(c.destination); s.start(t);
   }
+  // buffer de ruído criado uma vez só (sons de peças rápidos e leves, estilo chess.com)
+  let NB = null;
+  function noiseBuf(c) { if (!NB) { const len = Math.floor(c.sampleRate * .6); NB = c.createBuffer(1, len, c.sampleRate); const d = NB.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; } return NB; }
+  /** batida curta de madeira: ruído filtrado + "corpo" grave com envelope muito rápido */
+  function knock(freq, body, vol, when, dur) {
+    const c = ctx(); if (!c) return;
+    const t = c.currentTime + (when || 0); dur = dur || .05;
+    const src = c.createBufferSource(); src.buffer = noiseBuf(c);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = 1.4;
+    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    src.connect(bp).connect(g).connect(c.destination); src.start(t, Math.random() * .5, dur + .02);
+    if (body) {
+      const o = c.createOscillator(), og = c.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(body, t); o.frequency.exponentialRampToValueAtTime(body * .55, t + dur * 1.4);
+      og.gain.setValueAtTime(vol * .7, t); og.gain.exponentialRampToValueAtTime(.0001, t + dur * 1.5);
+      o.connect(og).connect(c.destination); o.start(t); o.stop(t + dur * 1.6);
+    }
+  }
+  /** latido grave (Scooby) */
+  function bark(when) {
+    const c = ctx(); if (!c) return;
+    const t = c.currentTime + (when || 0);
+    const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(230, t); o.frequency.exponentialRampToValueAtTime(120, t + .17);
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(1100, t); lp.frequency.exponentialRampToValueAtTime(500, t + .17);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.32, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + .2);
+    o.connect(lp).connect(g).connect(c.destination); o.start(t); o.stop(t + .22);
+    knock(650, 0, .35, when, .08);
+  }
   const SOUNDS = {
-    move() { tone(220, .09, 'triangle', .22, 0, 120); noise(.05, .15, 0, 900); },
-    capture() { tone(160, .14, 'triangle', .3, 0, 70); noise(.12, .3, 0, 1200); },
-    check() { tone(660, .12, 'square', .1); tone(880, .16, 'square', .1, .1); },
-    castle() { SOUNDS.move(); setTimeout(SOUNDS.move, 120); },
-    select() { tone(520, .05, 'sine', .08); },
+    move() { knock(1500, 190, .55, 0, .045); },
+    capture() { knock(2400, 150, .7, 0, .04); knock(1100, 110, .45, .028, .06); },
+    check() { knock(1600, 180, .45, 0, .04); tone(988, .1, 'sine', .12, .02); tone(1319, .16, 'sine', .1, .08); },
+    castle() { knock(1500, 190, .5, 0, .045); knock(1350, 170, .45, .12, .045); },
+    select() { knock(3000, 0, .12, 0, .02); },
+    illegal() { tone(190, .1, 'sine', .14, 0, 130); },
+    promote() { [660, 880, 1175].forEach((f, i) => tone(f, .12, 'triangle', .12, i * .06)); },
+    woof() { bark(0); bark(.24); },
     error() { tone(140, .18, 'sawtooth', .12, 0, 90); },
     card() { noise(.09, .35, 0, 3200); },
     deal() { noise(.07, .25, 0, 2600); },

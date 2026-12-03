@@ -22,9 +22,12 @@
 
   const THEMES = [
     ['walnut', 'Madeira Nobre'], ['tournament', 'Torneio Verde'], ['ocean', 'Oceano'], ['marble', 'Mármore'],
-    ['neon', 'Neon Cyber'], ['parchment', 'Pergaminho'], ['candy', 'Candy'], ['ice', 'Gelo'], ['obsidian', 'Obsidiana']
+    ['neon', 'Neon Cyber'], ['parchment', 'Pergaminho'], ['candy', 'Candy'], ['ice', 'Gelo'], ['obsidian', 'Obsidiana'],
+    ['green', 'Verde Clube'], ['brown', 'Marrom Clássico'], ['slate', 'Ardósia'], ['purple', 'Lavanda'], ['coral', 'Coral'], ['sand', 'Deserto'],
+    ['emerald', 'Esmeralda'], ['cherry', 'Cerejeira'], ['night', 'Noite Estrelada']
   ];
-  const PIECESETS = [['classic', 'Clássico'], ['flat', 'Moderno'], ['gold', 'Ouro & Prata'], ['gems', 'Gemas'], ['neon', 'Neon'], ['glyph', 'Tipográfico']];
+  const PIECESETS = [['classic', 'Clássico'], ['flat', 'Moderno'], ['gold', 'Ouro & Prata'], ['gems', 'Gemas'], ['neon', 'Neon'], ['glyph', 'Tipográfico'],
+    ['wood', 'Madeira Entalhada'], ['marble', 'Mármore'], ['bronze', 'Bronze & Prata'], ['ice', 'Cristal de Gelo'], ['ruby', 'Rubi & Ônix'], ['pastel', 'Pastel'], ['outline', 'Contorno']];
 
   // ---------------- cliente da IA (Web Worker com plano B) ----------------
   const AI = {
@@ -122,13 +125,23 @@
       const el = h('div', { class: 'pc ' + ((p >> 3) ? 'b' : 'w'), 'data-p': p, 'data-g': GLYPH[p & 7] + '︎', html: pieceSvg(p & 7) });
       this.place(el, sq); this.layer.append(el); this.els.set(sq, el); return el;
     }
-    removeEl(el, fade) { if (fade) { el.classList.add('gone'); setTimeout(() => el.remove(), 220); } else el.remove(); }
+    removeEl(el, fade) { if (fade) { el.classList.add(fade === 'eaten' ? 'eaten' : 'gone'); setTimeout(() => el.remove(), fade === 'eaten' ? 170 : 220); } else el.remove(); }
     setPosition(b, move, animate) {
-      const els = this.els;
+      const els = this.els, dr = this.dropped; this.dropped = null;
+      if (dr && move && move.from === dr.from && move.to === dr.to && els.get(move.from) === dr.el) {
+        // lance feito ARRASTANDO: a peça já está na casa; a capturada "é engolida" na hora
+        const cap = els.get(move.to); if (cap && cap !== dr.el) { this.removeEl(cap, 'eaten'); els.delete(move.to); }
+        if (move.flag === 2) { const cs = move.to + (move.color === 0 ? 16 : -16); const ce = els.get(cs); if (ce) { this.removeEl(ce, 'eaten'); els.delete(cs); } }
+        els.delete(move.from); els.set(move.to, dr.el);
+        const rk = (a, z) => { const r = els.get(a); if (r) { els.delete(a); els.set(z, r); this.place(r, z); } };
+        if (move.flag === 3) rk(move.to + 1, move.to - 1); else if (move.flag === 4) rk(move.to - 2, move.to + 1);
+        move = null;
+      } else if (dr && dr.el.isConnected && els.get(dr.from) === dr.el) this.place(dr.el, dr.from);   // o lance não aconteceu: volta para a casa
       if (move && animate) {
         const mover = els.get(move.from);
         if (mover) {
-          const cap = els.get(move.to); if (cap) { this.removeEl(cap, true); els.delete(move.to); }
+          mover.classList.add('moving'); setTimeout(() => mover.classList.remove('moving'), 280);
+          const cap = els.get(move.to); if (cap) { setTimeout(() => this.removeEl(cap, 'eaten'), 120); els.delete(move.to); }
           if (move.flag === 2) { const cs = move.to + (move.color === 0 ? 16 : -16); const ce = els.get(cs); if (ce) { this.removeEl(ce, true); els.delete(cs); } }
           els.delete(move.from); els.set(move.to, mover); this.place(mover, move.to);
           const rk = (a, z) => { const r = els.get(a); if (r) { els.delete(a); els.set(z, r); this.place(r, z); } };
@@ -161,7 +174,7 @@
         const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
         const hx = x2 - ux * .12, hy = y2 - uy * .12, bx = x2 - ux * .42, by = y2 - uy * .42;
         const px = -uy * .2, py = ux * .2;
-        s += `<g fill="${a.color || '#4aa3ff'}" stroke="${a.color || '#4aa3ff'}" opacity=".85"><line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke-width=".16" stroke-linecap="round"/><polygon stroke="none" points="${hx},${hy} ${bx + px},${by + py} ${bx - px},${by - py}"/></g>`;
+        s += `<g class="${a.anim ? 'ar anim' : 'ar'}" fill="${a.color || '#4aa3ff'}" stroke="${a.color || '#4aa3ff'}" opacity=".85"><line pathLength="1" x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke-width=".16" stroke-linecap="round"/><polygon stroke="none" points="${hx},${hy} ${bx + px},${by + py} ${bx - px},${by - py}"/></g>`;
       }
       this.arrows.innerHTML = s + '</svg>';
     }
@@ -172,39 +185,59 @@
       const col = Math.floor(x), row = Math.floor(y);
       return this.flipped ? (7 - row) * 16 + (7 - col) : row * 16 + col;
     }
+    unlift(el, landed) {
+      el.classList.remove('lift');
+      if (landed) { el.classList.add('land'); setTimeout(() => el.classList.remove('land'), 260); }
+    }
     bindPointer() {
       const inner = this.inner;
+      const lift = d => { if (d.lifted) return; const el = this.els.get(d.sq); if (!el) return; d.lifted = true; el.classList.add('lift'); };
       inner.addEventListener('pointerdown', e => {
         if (e.button > 0) return;
         const sq = this.sqFromEvent(e); if (sq < 0) return;
         const kind = this.cb.onDown ? this.cb.onDown(sq) : null;
-        this.down = { sq, x: e.clientX, y: e.clientY, drag: false, canDrag: kind === 'drag', id: e.pointerId };
+        const d = this.down = { sq, x: e.clientX, y: e.clientY, drag: false, canDrag: kind === 'drag', id: e.pointerId, lifted: false };
+        // só "levanta" se o jogador SEGURAR a peça (toque rápido continua sendo seleção)
+        if (d.canDrag) d.hold = setTimeout(() => { if (this.down === d) lift(d); }, 170);
       });
       inner.addEventListener('pointermove', e => {
         const d = this.down; if (!d || !d.canDrag) return;
         const el = this.els.get(d.sq); if (!el) return;
-        if (!d.drag && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) {
-          d.drag = true; el.classList.add('drag'); try { inner.setPointerCapture(d.id); } catch (er) { /* ok */ }
+        if (!d.drag && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) {
+          d.drag = true; lift(d); el.classList.add('drag'); try { inner.setPointerCapture(d.id); } catch (er) { /* ok */ }
         }
         if (d.drag) {
-          const r = inner.getBoundingClientRect(), s = r.width / 8;
-          el.style.left = (e.clientX - r.left - s / 2) + 'px'; el.style.top = (e.clientY - r.top - s / 2 - s * .15) + 'px';
+          const r = inner.getBoundingClientRect(), s = r.width / 8, lift2 = e.pointerType === 'touch' ? s * .42 : s * .08;
+          el.style.left = (e.clientX - r.left - s / 2) + 'px'; el.style.top = (e.clientY - r.top - s / 2 - lift2) + 'px';
+          const over = this.sqFromEvent(e);
+          if (over !== d.over) { if (d.overEl) d.overEl.classList.remove('hover'); d.over = over; d.overEl = over >= 0 && over !== d.sq ? this.sqEls.get(over) : null; if (d.overEl) d.overEl.classList.add('hover'); }
         }
       });
       const up = e => {
-        const d = this.down; if (!d) return; this.down = null;
+        const d = this.down; if (!d) return; this.down = null; clearTimeout(d.hold);
+        if (d.overEl) d.overEl.classList.remove('hover');
         const el = this.els.get(d.sq);
         if (d.drag) {
-          if (el) { el.classList.remove('drag'); el.classList.add('nomove'); this.place(el, d.sq); setTimeout(() => el.classList.remove('nomove'), 30); }
           const to = this.sqFromEvent(e);
-          if (to >= 0 && this.cb.onDrop) this.cb.onDrop(d.sq, to);
-        } else if (e.type === 'pointerup') {
-          const sq = this.sqFromEvent(e);
-          if (sq >= 0 && this.cb.onTap) this.cb.onTap(sq);
+          // a peça já "pousa" na casa ANTES do lance ser processado (assim ela assume a casa, sem deslizar)
+          if (el && to >= 0 && to !== d.sq) { this.dropped = { from: d.sq, to, el }; el.classList.remove('drag'); el.classList.add('nomove'); this.place(el, to); void el.offsetWidth; el.classList.remove('nomove'); }
+          const ok = to >= 0 && to !== d.sq && this.cb.onDrop ? !!this.cb.onDrop(d.sq, to) : false;
+          if (el) {
+            el.classList.remove('drag');
+            if (ok) this.unlift(el, true);
+            else { if (this.dropped && this.dropped.el === el) this.dropped = null; this.place(el, d.sq); this.unlift(el); if (to >= 0 && to !== d.sq) Core.snd('illegal'); }
+          }
+        } else {
+          if (d.lifted && el) this.unlift(el);
+          if (e.type === 'pointerup') { const sq = this.sqFromEvent(e); if (sq >= 0 && this.cb.onTap) this.cb.onTap(sq); }
         }
       };
       inner.addEventListener('pointerup', up);
       inner.addEventListener('pointercancel', up);
+    }
+    /** destaca casas por um instante (ex.: peças em perigo) */
+    flash(squares, cls) {
+      (squares || []).forEach(q => { const d = this.sqEls.get(q); if (!d) return; d.classList.remove(cls); void d.offsetWidth; d.classList.add(cls); setTimeout(() => d.classList.remove(cls), 2200); });
     }
     setStyle(theme, pieces, coords) {
       this.el.dataset.theme = theme; this.el.dataset.pieces = pieces;
@@ -241,7 +274,7 @@
       sel: null, targets: new Map(), over: false, thinking: false, token: 0, last: null, hint: null,
       style: Object.assign({ theme: 'walnut', pieces: 'classic', coords: true, legal: true, anim: true }, saved.style),
       tut: { op: null, step: 0, practice: false, side: 'w', fails: 0, correct: 0, tries: 0, auto: false, done: false },
-      started: false, coach: false, coachLog: [], coachGen: 0
+      started: false, coach: false, coachLog: [], coachGen: 0, persona: saved.persona || 'scooby', voiceOn: saved.voice !== false, saidOpen: new Set()
     };
     S.board = new BoardView({ onDown: onDown, onTap: onTap, onDrop: onDrop });
     S.board.setStyle(S.style.theme, S.style.pieces, S.style.coords);
@@ -257,7 +290,7 @@
     root.append(
       Core.topbar('XADREZ'),
       h('div', { class: 'chess-wrap' },
-        h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status),
+        h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status, S.stage = h('div', { class: 'coach-stage hide' })),
         h('div', { class: 'chess-side' }, S.tabs, S.panel)));
 
     newGame(true);
@@ -269,7 +302,7 @@
 
   function unmount() {
     if (S) {
-      S.token++; AI.cancel(); Coach.cancel(); clearInterval(S.autoTimer); clearInterval(S.clockIv);
+      S.token++; AI.cancel(); Coach.cancel(); clearInterval(S.autoTimer); clearInterval(S.clockIv); clearInterval(S.typeIv); window.ChessCoaches && window.ChessCoaches.Voice.stop();
       if (S.unSocial) S.unSocial();
       if (S.online) cleanupOnline();
     }
@@ -284,9 +317,11 @@
     if (S.online && k !== 'online') { Core.toast('Saia da partida online primeiro (botão Sair).'); return; }
     S.coach = coach;
     const tab = coach ? 'coach' : k;
-    if (S.mode === k) { if (S.tab !== tab) { S.tab = tab; syncTabs(); renderPanel(); } return; }
+    if (S.mode === k) { if (S.tab !== tab) { S.tab = tab; syncTabs(); renderPanel(); S.stage.classList.toggle('hide', !S.coach); if (S.coach && !S.greeted) coachGreet(); } return; }
     S.token++; AI.cancel(); S.thinking = false; clearInterval(S.autoTimer); S.tut.auto = false;
     S.mode = k; S.tab = tab;
+    S.stage.classList.toggle('hide', !S.coach);
+    if (S.coach && !S.greeted) setTimeout(() => S && coachGreet(), 150);
     syncTabs();
     S.root.classList.toggle('mode-tut', k === 'tutorial');
     if (k === 'play') { restorePlayBoard(); }
@@ -383,7 +418,8 @@
     if (fromGame) { S.game = fromGame; S.humanColor = fromGame.humanColor; }
     else S.game = new E.Game();
     S.over = false; S.sel = null; S.targets = new Map(); S.last = null; S.hint = null;
-    S.coachLog = []; S.coachGen++; Coach.cancel();
+    S.coachLog = []; S.coachGen++; Coach.cancel(); S.saidOpen = new Set(); S.coachWait = null;
+    if (S.coach) setTimeout(() => S && S.coach && coachGreet(), 200);
     S.clock = makeClock(parseTc(S.tc));
     const hl = S.game.history[S.game.history.length - 1];
     if (hl) S.last = [hl.from, hl.to];
@@ -433,8 +469,9 @@
   }
   function onDrop(from, to) {
     if (S.mode === 'tutorial') return tutDrop(from, to);
-    if (!humanTurn()) return;
-    if (from !== to && S.targets.has(to)) attempt(from, to);
+    if (!humanTurn()) return false;
+    if (from !== to && S.targets.has(to)) { attempt(from, to); return true; }
+    return false;
   }
   async function attempt(from, to) {
     let ms = S.targets.get(to) || S.game.pos.legalMoves().filter(m => (m & 127) === from && ((m >> 7) & 127) === to);
@@ -463,11 +500,87 @@
     afterMove();
     if (pre) coachRequest(pre);
   }
+  // ---------- treinadores com personalidade (palco, fala, voz, animações) ----------
+  const CC = () => window.ChessCoaches;
+  const persona = () => CC().byId(S.persona);
+  const playerName = () => { const n = (Core.settings.name || '').trim(); return !n || /^voc[eê]$/i.test(n) ? 'campeão' : n; };
+  function renderStage(msg) {
+    const st = S.stage; if (!st) return;
+    const P = persona();
+    st.innerHTML = '';
+    st.style.setProperty('--cc', P.color);
+    const av = h('div', { class: 'cs-av', html: CC().AV[P.id] });
+    const text = h('div', { class: 'cs-text' });
+    const badge = msg && msg.badge ? h('span', { class: 'cs-badge g-' + (msg.cls || 'good') }, msg.badge) : null;
+    const tools = h('div', { class: 'cs-tools' },
+      h('button', { class: 'btn sm', title: 'Repetir a fala', onclick: () => { if (S.stageMsg) speak(S.stageMsg.speak || S.stageMsg.text); } }, '🔊'),
+      msg && msg.best != null ? h('button', { class: 'btn sm', onclick: () => showBest(msg.best) }, '👁 Melhor lance') : null,
+      msg && msg.retry ? h('button', { class: 'btn sm primary', onclick: coachRetry }, '↶ Tentar de novo') : null);
+    st.append(av, h('div', { class: 'cs-bubble' }, h('div', { class: 'cs-name' }, h('b', null, P.name), badge), text, msg && msg.sub ? h('div', { class: 'cs-sub' }, msg.sub) : null, tools));
+    S.stageAv = av;
+    // texto aparecendo como se estivesse sendo dito
+    clearInterval(S.typeIv);
+    const full = msg ? msg.text : ''; let k = 0;
+    S.typeIv = setInterval(() => { k = Math.min(full.length, k + 3); text.textContent = full.slice(0, k); if (k >= full.length) clearInterval(S.typeIv); }, 18);
+    if (msg && msg.mood) { av.classList.add(msg.mood === 'happy' ? 'hop' : msg.mood === 'sad' ? 'sad' : 'nod'); }
+    if (msg && msg.mood === 'happy' && msg.confetti) burst(st);
+  }
+  function burst(host) {
+    const cols = ['#ffd166', '#06d6a0', '#ef476f', '#118ab2', '#f78c6b', '#c9a0ff'];
+    for (let i = 0; i < 22; i++) {
+      const c = h('i', { class: 'cf', style: { background: cols[i % cols.length], left: (8 + Math.random() * 20) + '%', '--dx': (Math.random() * 220 - 60) + 'px', '--dy': (-60 - Math.random() * 90) + 'px', '--r': (Math.random() * 720 - 360) + 'deg', animationDelay: (Math.random() * .12) + 's' } });
+      host.append(c); setTimeout(() => c.remove(), 1300);
+    }
+  }
+  function speak(text) {
+    const P = persona(), V = CC().Voice; V.on = S.voiceOn;
+    const go = () => V.speak(text, P, { start: () => S && S.stageAv && S.stageAv.classList.add('talk'), end: () => S && S.stageAv && S.stageAv.classList.remove('talk') });
+    if (P.bark && S.voiceOn) { Core.snd('woof'); setTimeout(go, 420); } else go();
+  }
+  function coachSay(msg) {
+    S.stageMsg = msg; renderStage(msg);
+    if (msg.speak !== false) speak(msg.speak || msg.text);
+  }
+  function coachGreet() {
+    S.greeted = true;
+    const P = persona();
+    coachSay({ text: CC().fill(Core.pick(P.hi), { nome: playerName() }) + ' ' + `Vou jogar no nível ${LV[S.level].name}.`, mood: 'happy' });
+  }
+  function showBest(m) {
+    S.hint = [m & 127, (m >> 7) & 127];
+    S.board.setArrows([{ from: S.hint[0], to: S.hint[1], color: '#2fbf6c', anim: true }]); refreshMarks();
+  }
+  function piecesLeft() { let n = 0; const b = S.game.pos.b; for (let q = 0; q < 128; q++) { if (q & 0x88) { q += 7; continue; } if (b[q]) n++; } return n; }
+  function coachTalkReview(entry, pre) {
+    const K = CC(); if (!K || !entry.grade) return;
+    const g = new E.Game(pre.fen); pre.moves.forEach(m => g.play(m));
+    const prevSans = g.history.map(x => x.san);
+    const open = K.openingInfo(prevSans, entry.playedSan);
+    const ctx = { E, name: playerName(), open, phase: K.phaseOf(entry.moveNo, piecesLeft()), moveNo: entry.moveNo, said: S.saidOpen };
+    const out = K.compose(persona(), entry, ctx);
+    entry.talk = out.text;
+    const bad = ['inaccuracy', 'mistake', 'blunder'].includes(entry.grade);
+    coachSay({ text: out.text, speak: out.speak, mood: out.mood, confetti: entry.grade === 'best' || (entry.fp && (entry.fp.fork || entry.fp.mate)), badge: `${entry.icon} ${entry.title}`, cls: entry.cls, best: bad ? entry.best : null, retry: bad && !S.clock });
+    if (bad && entry.best) setTimeout(() => S && showBest(entry.best), 500);
+    if (entry.grade === 'blunder') S.board.shake();
+    const danger = (entry.fp && entry.fp.leftHanging || []).map(x => x.sq);
+    if (danger.length) S.board.flash(danger, 'danger');
+  }
+  function coachTalkMyMove(move, san, posBefore, prevSans) {
+    const K = CC(); if (!K || !S.stageMsg) return;
+    try {
+      const line = K.myMove(persona(), E, posBefore, move, san, prevSans);
+      S.stageMsg.sub = line; renderStage(Object.assign({}, S.stageMsg, { mood: null, confetti: false }));
+    } catch (e) { /* sem comentário */ }
+  }
+
   // ---------- treinador: análise passo a passo dos SEUS lances ----------
   async function coachRequest(pre) {
     const hl = S.game.history[S.game.history.length - 1];
     const entry = { pending: true, san: hl.san, n: Math.ceil(S.game.history.length / 2) };
     S.coachLog.push(entry); renderCoach();
+    let release; S.coachWait = new Promise(r => { release = r; });
+    if (S.stage && !S.stage.classList.contains('hide')) { const st = S.stage.querySelector('.cs-text'); if (st) { clearInterval(S.typeIv); st.textContent = 'Hmm, deixa eu analisar ' + hl.san + '…'; } }
     const d = { fen: pre.fen, moves: pre.moves, played: pre.played, depth: 6, time: 1100 };
     const book = bookName(pre);
     const res = await Coach.analyze(d);
@@ -478,6 +591,8 @@
     entry.pending = false; entry.open = true;
     S.coachLog.forEach(x => { if (x !== entry) x.open = false; });
     renderCoach();
+    try { coachTalkReview(entry, pre); } catch (e) { console.error(e); }
+    setTimeout(release, 900);                                   // dá tempo de ler/ouvir antes da resposta do treinador
   }
   /** nome da abertura se o lance jogado é de livro (segue alguma linha do tutorial de aberturas) */
   function bookName(pre) {
@@ -546,7 +661,7 @@
     S.last = [hl.from, hl.to]; S.hint = null;
     S.board.setPosition(g.pos.b, { from: hl.from, to: hl.to, flag: E.mFlag(hl.m), color: hl.color }, S.style.anim);
     const flag = E.mFlag(hl.m);
-    if (/[+#]$/.test(hl.san)) Core.snd('check'); else if (hl.cap) Core.snd('capture'); else if (flag === 3 || flag === 4) Core.snd('castle'); else Core.snd('move');
+    if (/[+#]$/.test(hl.san)) Core.snd('check'); else if (E.mPromo(hl.m)) Core.snd('promote'); else if (hl.cap) Core.snd('capture'); else if (flag === 3 || flag === 4) Core.snd('castle'); else Core.snd('move');
     refreshMarks(); updateBars(); updateStatus(); updateMoves();
     const st = g.status();
     if (st.over) { S.over = true; updateStatus(); setTimeout(() => finish(st), 450); return; }
@@ -573,9 +688,13 @@
       }
     }
     if (tok !== S.token || !S || S.mode !== 'play') return;
+    if (S.coach && S.coachWait) { await Promise.race([S.coachWait, sleep(5000)]); if (tok !== S.token || !S || S.mode !== 'play') return; }
     S.thinking = false;
+    const prevSans = S.game.history.map(x => x.san), posCopy = new E.Game(S.game.startFen);
+    S.game.history.forEach(x => posCopy.play(x.m));
     if (!m || !S.game.play(m)) { S.thinking = false; updateStatus(); return; }
     afterMove();
+    if (S.coach) coachTalkMyMove(m, S.game.history[S.game.history.length - 1].san, posCopy.pos, prevSans);
   }
 
   function finish(st) {
@@ -597,7 +716,7 @@
     Core.snd(snd);
     const online = !!S.online;
     if (online) { S.online.live = false; updateOnlineStatus(); }
-    if (S.coach) { const t = coachSummaryText(); if (t) msg = msg + '\n\n' + t; }
+    if (S.coach) { const t = coachSummaryText(); if (t) msg = msg + '\n\n' + t; const P = persona(), kind = st.winner === you ? 'win' : st.winner === -1 || st.winner == null ? 'draw' : 'lose'; coachSay({ text: CC().fill(P.end[kind], { nome: playerName() }) + (t ? ' ' + t.replace(/^Treinador: /, '') : ''), mood: kind === 'win' ? 'happy' : kind === 'lose' ? 'sad' : 'neutral', confetti: kind === 'win' }); }
     Core.modal({ title, body: h('div', { style: { whiteSpace: 'pre-line' } }, msg), buttons: [{ text: 'Rever partida', cls: 'ghost', value: 'r' }, online ? { text: 'Voltar ao lobby', cls: 'primary', value: 'l' } : { text: 'Nova partida', cls: 'primary', value: 'n' }] })
       .then(v => { if (!S) return; if (v === 'n') newGame(); else if (v === 'l') leaveOnline(false); });
   }
@@ -625,9 +744,9 @@
       const diff = material(color) - material(color ^ 1);
       bar.innerHTML = '';
       bar.append(
-        h('div', { class: 'av ' + (color ? 'blk' : 'wht') }, isYou ? (o && so && so.me ? so.me.avatar : '🙂') : (o ? o.oppAvatar : '🤖')),
+        (!isYou && S.coach && !o) ? h('div', { class: 'av coachav ' + (color ? 'blk' : 'wht'), html: CC().AV[S.persona] }) : h('div', { class: 'av ' + (color ? 'blk' : 'wht') }, isYou ? (o && so && so.me ? so.me.avatar : '🙂') : (o ? o.oppAvatar : '🤖')),
         h('div', { class: 'grow' },
-          h('div', { class: 'nm' }, isYou ? (o && so && so.me ? so.me.name : Core.settings.name) : (o ? o.oppName : `IA · ${lv.name}`), (!isYou && S.thinking && !o) ? h('span', { class: 'dots' }, ' pensando') : null),
+          h('div', { class: 'nm' }, isYou ? (o && so && so.me ? so.me.name : Core.settings.name) : (o ? o.oppName : S.coach ? `${persona().name} · ${lv.name}` : `IA · ${lv.name}`), (!isYou && S.thinking && !o) ? h('span', { class: 'dots' }, ' pensando') : null),
           h('div', { class: 'cap', html: capturedHtml(color) + (diff > 0 ? `<b class="adv">+${diff}</b>` : '') })),
         h('div', { class: 'sub' }, isYou ? (color ? 'Pretas' : 'Brancas') : (o ? (o.oppOnline ? '🟢 online' : '⚪ offline') : `~${lv.elo} Elo`)),
         ...(S.clock ? [S.clkEls[color] = h('div', { class: 'clk' }, fmtClock(S.clock.t[color]))] : []));
@@ -667,7 +786,7 @@
     if (S.mode === 'play' || S.mode === 'online') { updateBars(); updateMoves(); }
     updateStatus();
   }
-  function saveChess() { Core.store.set('chess', { level: S.level, color: S.colorPref, style: S.style, tc: S.tc }); }
+  function saveChess() { Core.store.set('chess', { level: S.level, color: S.colorPref, style: S.style, tc: S.tc, persona: S.persona, voice: S.voiceOn }); }
 
   function panelPlay() {
     const lv = LV[S.level];
@@ -678,7 +797,21 @@
     const colorSeg = h('div', { class: 'seg full' }, [['w', '⚪ Brancas'], ['r', '🎲 Sorteio'], ['b', '⚫ Pretas']].map(([k, t]) =>
       h('button', { class: S.colorPref === k ? 'active' : '', onclick: e => { S.colorPref = k; saveChess(); Core.$$('button', colorSeg).forEach(b => b.classList.remove('active')); e.currentTarget.classList.add('active'); } }, t)));
     S.movesEl = h('div', { class: 'moves' });
-    if (S.coach) { S.coachEl = h('div', { class: 'coach' }); S.panel.append(h('div', { class: 'panel' }, h('h3', null, '🧑‍🏫 Treinador'), S.coachEl)); renderCoach(); }
+    if (S.coach) {
+      const K = CC();
+      const pick = h('div', { class: 'cp-grid' }, K.PERSONAS.map(P => h('button', { class: 'cp' + (S.persona === P.id ? ' on' : ''), style: { '--cc': P.color }, onclick: () => { S.persona = P.id; saveChess(); renderPanel(); S.stage.classList.remove('hide'); coachGreet(); } },
+        h('div', { class: 'cp-av', html: K.AV[P.id] }), h('b', null, P.name), h('small', null, P.desc))));
+      const lvls = h('div', { class: 'cp-lv' }, LV.slice(0, 7).map((l, i) => h('button', { class: 'btn sm' + (S.level === i ? ' primary' : ''), onclick: () => { S.level = i; saveChess(); renderPanel(); updateBars(); } }, l.name)));
+      const vs = h('input', { type: 'checkbox', onchange: e => { S.voiceOn = e.target.checked; saveChess(); if (!S.voiceOn) K.Voice.stop(); } }); vs.checked = S.voiceOn;
+      S.coachEl = h('div', { class: 'coach' });
+      S.panel.append(h('div', { class: 'panel' }, h('h3', null, '🧑‍🏫 Aula com treinador'),
+        h('div', { class: 'small muted', style: { marginBottom: '8px' } }, 'Jogue contra o treinador: a cada lance seu ele explica o que você fez, diz se foi certo, aponta aberturas e gambitos e mostra o melhor caminho.'),
+        pick, h('div', { class: 'small muted', style: { margin: '10px 0 6px' } }, 'Nível do treinador:'), lvls,
+        h('label', { class: 'row small', style: { marginTop: '10px' } }, h('span', { class: 'switch' }, vs, h('i')), h('span', null, '🔊 Voz do treinador')),
+        h('button', { class: 'btn primary block', style: { marginTop: '10px' }, onclick: () => newGame() }, '▶ Nova aula')),
+        h('div', { class: 'panel' }, h('h3', null, '📜 Histórico da aula'), S.coachEl));
+      renderCoach();
+    }
     S.panel.append(
       h('div', { class: 'panel' }, h('h3', null, '⏱ Tempo de jogo'), tcPicker(), h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Vale a partir da próxima partida. Formato "5 | 3" = 5 minutos + 3 segundos por lance.')),
       h('div', { class: 'panel' }, h('h3', null, 'Partida'),
@@ -958,7 +1091,7 @@
     return null;
   }
   function tutTap(sq) { const T = S.tut; if (T.sel != null && T.targets && T.targets.has(sq)) tutTry(T.sel, sq); }
-  function tutDrop(from, to) { const T = S.tut; if (from !== to && T.targets && T.targets.has(to)) tutTry(from, to); }
+  function tutDrop(from, to) { const T = S.tut; if (from !== to && T.targets && T.targets.has(to)) { tutTry(from, to); return true; } return false; }
   async function tutTry(from, to) {
     const T = S.tut, op = T.op;
     const want = S.tutGame.parseSAN(op.moves[T.step][0]);

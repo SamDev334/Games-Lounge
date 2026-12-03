@@ -11,6 +11,7 @@
   const NAME = ['', 'peão', 'cavalo', 'bispo', 'torre', 'dama', 'rei'];
   const GEN = ['', 'o peão', 'o cavalo', 'o bispo', 'a torre', 'a dama', 'o rei'];       // com artigo
   const VAL = [0, 1, 3, 3, 5, 9, 0];
+  const PELO = ['', 'pelo peão', 'pelo cavalo', 'pelo bispo', 'pela torre', 'pela dama', 'pelo rei'];
   const MATE = 29000;
   const KN = [-33, -31, -18, -14, 14, 18, 31, 33], DIAG = [-17, -15, 15, 17], ORTH = [-16, -1, 1, 16];
 
@@ -56,6 +57,51 @@
     return res;
   }
 
+  /** casas atacadas pela peça que está em `sq` */
+  function attacksFrom(b, sq) {
+    const p = b[sq]; if (!p) return [];
+    const t = p & 7, c = p >> 3, out = [];
+    const ray = dirs => { for (const d of dirs) { let s = sq + d; while (!(s & 0x88)) { out.push(s); if (b[s]) break; s += d; } } };
+    if (t === 1) { for (const d of (c === 0 ? [-15, -17] : [15, 17])) { const s = sq + d; if (!(s & 0x88)) out.push(s); } }
+    else if (t === 2) { for (const d of KN) { const s = sq + d; if (!(s & 0x88)) out.push(s); } }
+    else if (t === 6) { for (const d of DIAG.concat(ORTH)) { const s = sq + d; if (!(s & 0x88)) out.push(s); } }
+    else { if (t === 3 || t === 5) ray(DIAG); if (t === 4 || t === 5) ray(ORTH); }
+    return out;
+  }
+  function materialOf(b, color) {
+    let s = 0;
+    for (let q = 0; q < 128; q++) { if (q & 0x88) { q += 7; continue; } const p = b[q]; if (p && (p >> 3) === color) s += VAL[p & 7]; }
+    return s;
+  }
+  /** cravada: a peça (bispo/torre/dama) em `sq` prende uma peça inimiga diante do rei ou de uma peça mais valiosa */
+  function pinsFrom(b, sq) {
+    const p = b[sq]; if (!p) return null;
+    const t = p & 7, c = p >> 3; if (t < 3 || t > 5) return null;
+    const dirs = t === 3 ? DIAG : t === 4 ? ORTH : DIAG.concat(ORTH);
+    for (const d of dirs) {
+      let s = sq + d, first = -1;
+      while (!(s & 0x88)) {
+        const q = b[s];
+        if (q) {
+          if ((q >> 3) === c) break;
+          if (first < 0) first = s;
+          else { const t1 = b[first] & 7, t2 = q & 7; if (t2 === 6 || VAL[t2] > VAL[t1]) return { pinned: first, pt: t1, behind: s, bt: t2 }; break; }
+        }
+        s += d;
+      }
+    }
+    return null;
+  }
+  function isPassed(b, sq) {
+    const p = b[sq]; if (!p || (p & 7) !== 1) return false;
+    const c = p >> 3, col = sq & 7, row = sq >> 4;
+    for (let r = 0; r < 8; r++) {
+      if (c === 0 ? r >= row : r <= row) continue;
+      for (let f = Math.max(0, col - 1); f <= Math.min(7, col + 1); f++) if (b[r * 16 + f] === (1 | ((c ^ 1) << 3))) return false;
+    }
+    return true;
+  }
+
   /** características de um lance (a posição `pos` é a de ANTES do lance) */
   function features(E, pos, m) {
     const b = pos.b, from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 7, flag = (m >> 17) & 7;
@@ -68,7 +114,13 @@
     const check = pos.inCheck();
     const mate = check && pos.legalMoves().length === 0;
     const hangAfter = hanging(pos, color), oppAfter = hanging(pos, color ^ 1);
+    const hits = attacksFrom(pos.b, to).filter(s => pos.b[s] && (pos.b[s] >> 3) === (color ^ 1)).map(s => ({ sq: s, t: pos.b[s] & 7, def: attackers(pos.b, s, color ^ 1).length > 0 }));
+    const pin = pinsFrom(pos.b, to);
+    const passed = t === 1 && isPassed(pos.b, to);
+    const matDiff = materialOf(pos.b, color) - materialOf(pos.b, color ^ 1);
+    const center = [51, 52, 67, 68].filter(s => attacksFrom(pos.b, to).includes(s)).length;
     pos.unmake();
+    const fork = hits.filter(x => x.t === 6 || VAL[x.t] > VAL[t] || !x.def).length >= 2;
     const newThreats = oppAfter.filter(x => !oppBefore.some(y => y.sq === x.sq && y.t === x.t));
     const fixed = hangBefore.filter(x => x.sq !== from && !hangAfter.some(y => y.sq === x.sq));
     const endRank = color === 0 ? 7 : 0, rank = from >> 4;
@@ -77,7 +129,8 @@
       escaped: !!wasThreatened && !hangAfter.some(x => x.sq === to), threats: newThreats, fixed,
       leftHanging: hangAfter.filter(x => !hangBefore.some(y => y.sq === x.sq && y.t === x.t) || x.sq === to),
       develops: (t === 2 || t === 3) && (from >> 4) === (color === 0 ? 7 : 0), centerPawn: t === 1 && [51, 52, 67, 68].includes(to) && Math.abs((from >> 4) - (to >> 4)) === 2,
-      kingMove: t === 6 && !(flag === 3 || flag === 4), queenMove: t === 5, backRank: rank === endRank
+      kingMove: t === 6 && !(flag === 3 || flag === 4), queenMove: t === 5, backRank: rank === endRank,
+      hits, fork, pin, passed, matDiff, center
     };
   }
   const sq = (E, s) => E.sqName(s);
@@ -93,6 +146,8 @@
       else if (VAL[f.capType] > VAL[f.t]) out.push(`captura ${GEN[f.capType]} em ${sq(E, f.to)} com ${GEN[f.t]}: uma troca vantajosa (você ganha ${VAL[f.capType] - VAL[f.t]} ponto(s) de material)`);
       else out.push(`captura ${GEN[f.capType]} em ${sq(E, f.to)} e deixa o material em vantagem ou igual`);
     }
+    if (f.fork) { const tg = f.hits.filter(x => x.t === 6 || VAL[x.t] > VAL[f.t] || !x.def).slice(0, 2); out.push(`faz um garfo, atacando ao mesmo tempo ${tg.map(x => GEN[x.t] + ' em ' + sq(E, x.sq)).join(' e ')}`); }
+    if (f.pin) out.push(`crava ${GEN[f.pin.pt]} em ${sq(E, f.pin.pinned)}: se ele sair, ${GEN[f.pin.bt]} em ${sq(E, f.pin.behind)} fica exposto`);
     if (f.check) out.push('dá xeque e obriga o adversário a responder, ganhando tempo');
     if (f.castle) out.push('faz o roque: coloca o rei em segurança e ativa a torre');
     if (f.escaped) out.push(`tira ${GEN[f.t]} de um ataque (ela estava ameaçada)`);
@@ -111,7 +166,7 @@
     else if (res.bestScore > MATE && res.playedScore < MATE) out.push('deixa escapar um xeque-mate: havia uma sequência forçada para vencer');
     if (fp.leftHanging.length) {
       const h0 = fp.leftHanging.find(x => x.sq === fp.to) || fp.leftHanging[0];
-      out.push(`deixa ${GEN[h0.t]} em ${sq(E, h0.sq)} desprotegid${h0.t === 4 || h0.t === 5 ? 'a' : 'o'} ou atacad${h0.t === 4 || h0.t === 5 ? 'a' : 'o'} por ${GEN[h0.by]}`);
+      out.push(`deixa ${GEN[h0.t]} em ${sq(E, h0.sq)} desprotegid${h0.t === 4 || h0.t === 5 ? 'a' : 'o'} ou atacad${h0.t === 4 || h0.t === 5 ? 'a' : 'o'} ${PELO[h0.by]}`);
     }
     if (replyFeat && replyFeat.capType && (!replyFeat.victimDefended || VAL[replyFeat.capType] > VAL[replyFeat.t]) && !out.some(s => /xeque-mate/.test(s)))
       out.push(`o adversário pode responder ${replySan}, capturando ${GEN[replyFeat.capType]} em ${sq(E, replyFeat.to)}`);
@@ -150,6 +205,11 @@
     else if (loss <= 280) grade = 'mistake';
     else grade = 'blunder';
     const fp = features(E, pos, d.played), fb = res.best === d.played ? fp : features(E, pos, res.best);
+    let replySan = '', replyFeat = null;
+    if (res.reply) {
+      const g2 = new E.Game(d.fen); for (const m of d.moves) g2.play(m); g2.play(d.played);
+      replySan = g2.san(res.reply); replyFeat = features(E, g2.pos, res.reply);
+    }
     // lance de teoria (livro de aberturas): nunca é punido por pequenas diferenças do motor
     if (d.book && grade !== 'best' && loss <= 60) grade = 'book';
     const lines = [];
@@ -160,11 +220,6 @@
       lines.push(`${playedSan} ${whyGood(E, fp, playedSan, pos).join('; ')}.`);
       if (grade === 'excellent' && res.best !== d.played) lines.push(`O motor preferia ${bestSan}, mas a diferença é mínima.`);
     } else {
-      let replySan = '', replyFeat = null;
-      if (res.reply) {
-        const g2 = new E.Game(d.fen); for (const m of d.moves) g2.play(m); g2.play(d.played);
-        replySan = g2.san(res.reply); replyFeat = features(E, g2.pos, res.reply);
-      }
       const bad = whyBad(E, fp, fb, res, playedSan, replySan, replyFeat, moveNo);
       if (bad.length) lines.push(`Seu lance ${playedSan}: ${bad.join('; ')}.`);
       else lines.push(`Seu lance ${playedSan} cede cerca de ${(loss / 100).toFixed(1)} ponto(s) de vantagem comparado ao melhor.`);
@@ -174,7 +229,7 @@
       if (grade === 'good') lines.unshift('Lance jogável, mas existe algo um pouco melhor.');
     }
     if (moveNo <= 6 && grade !== 'best' && grade !== 'book') lines.push('Dica de abertura: controle o centro, desenvolva cavalos e bispos, faça o roque cedo.');
-    return { grade, ...GRADES[grade], playedSan, bestSan, best: res.best, played: d.played, loss, acc: accuracy(loss), eval: fmtEval(res.playedScore), evalNum: res.playedScore, lines, moveNo };
+    return { grade, ...GRADES[grade], playedSan, bestSan, best: res.best, played: d.played, loss, acc: accuracy(loss), eval: fmtEval(res.playedScore), evalNum: res.playedScore, bestScore: res.bestScore, lines, moveNo, fp, fb, replySan, replyFeat, why: whyGood(E, fp, playedSan, pos), whyBest: whyGood(E, fb, bestSan, pos), bad: grade === 'best' || grade === 'book' || grade === 'excellent' ? [] : whyBad(E, fp, fb, res, playedSan, replySan, replyFeat, moveNo) };
   }
 
   /** resumo da partida: contagem por categoria e precisão média */
@@ -185,7 +240,7 @@
     return { counts: c, acc, n: reviews.length };
   }
 
-  const api = { analyzeCore, review, summary, features, hanging, attackers, GRADES };
+  const api = { analyzeCore, review, summary, features, hanging, attackers, attacksFrom, whyGood, NAME, GEN, VAL, GRADES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ChessCoach = api;
 })(typeof window !== 'undefined' ? window : (typeof self !== 'undefined' ? self : globalThis));
