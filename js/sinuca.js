@@ -198,7 +198,7 @@
       extra: friends => ({ n: friends.length >= 2 || G.cfg.fmt === '2x2' ? 4 : 2, mode: G.cfg.mode }),
       onHostStart: hostStart, onGuestStart: guestStart, onPub: onPub, onAct: onAct, onLeft: () => { if (G) { G.mode = null; showSetup(); } }
     });
-    G.onResize = () => { if (G && G.cv) layout(); };
+    G.onResize = () => { if (G && G.cv) { layout(); clearTimeout(G.fitT); G.fitT = setTimeout(fitScroll, 250); } };
     window.addEventListener('resize', G.onResize);
     G.onVis = () => { G.lastT = 0; };
     document.addEventListener('visibilitychange', G.onVis);
@@ -623,35 +623,55 @@
       h('div', { class: 'row', style: { justifyContent: 'center', gap: '8px' } },
         h('button', { class: 'btn sm', onclick: showRules }, '📖 Regras'),
         G.mode === 'host' || G.mode === 'guest' ? h('button', { class: 'btn sm danger', onclick: () => G.P.leave(true) }, '⎋ Sair') : h('button', { class: 'btn sm', onclick: showSetup }, '⚙ Novo jogo')));
-    bindInput(); layout();
+    bindInput(); layout(); requestAnimationFrame(() => { if (G && G.cv) { layout(); fitScroll(); } });
     cancelAnimationFrame(G.raf); G.lastT = 0;
     clearInterval(G.bgT); G.bgT = setInterval(bgTick, 400); G.lastFrame = performance.now();
     const loop = t => { if (!G || !G.cv) return; G.raf = requestAnimationFrame(loop); G.lastFrame = performance.now(); const dt = G.lastT ? Math.min(.05, (t - G.lastT) / 1000) : 0; G.lastT = t; if (G.S && (G.S.phase === 'moving' || G.pendingLaunch)) physicsFrame(dt); else if (G.S) rollBalls(G.S, dt); draw(dt); };
     G.raf = requestAnimationFrame(loop);
   }
   function rotAim(d) { if (!myTurn()) return; const a = Math.atan2(G.aim.dy, G.aim.dx) + d * 0.0026; G.aim = { dx: Math.cos(a), dy: Math.sin(a) }; sendAim(); }
+  /** celular/tablet pequeno: mesa maior (largura toda, moldura fina, controles por cima da moldura) */
+  function isCompact() {
+    const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    return window.innerWidth < 600 || (coarse && Math.min(window.innerWidth, window.innerHeight) < 620);
+  }
   function layout() {
-    const st = G.stage, cw = Math.max(200, Math.min((st.clientWidth || G.box.clientWidth) - 48, 1100));
+    const compact = isCompact(), VF = compact ? 38 : FR;
+    G.compact = compact; G.vf = VF;
+    G.stage.classList.toggle('compact', compact);
+    const avail = (G.stage.clientWidth || G.box.clientWidth || window.innerWidth) - (compact ? 0 : 48);
+    const cw = Math.max(200, Math.min(avail, 1100));
     const vertical = window.innerHeight > window.innerWidth * 1.1 && cw < 700;
     G.vertical = vertical;
-    const TW = W + 2 * FR, TH = H + 2 * FR;
+    const TW = W + 2 * VF, TH = H + 2 * VF;
     const cssW = cw, cssH = vertical ? cw * TW / TH : cw * TH / TW;
-    const maxH = vertical ? window.innerHeight * .74 : window.innerHeight * .72;
-    const k = cssH > maxH ? maxH / cssH : 1;
+    const topH = (document.querySelector('.topbar') || {}).offsetHeight || 56;
+    const maxH = compact
+      ? window.innerHeight - topH - (vertical ? (G.hud ? G.hud.offsetHeight : 60) + 14 : 8)   // usa a tela toda
+      : window.innerHeight * (vertical ? .74 : .72);
+    const k = cssH > maxH ? Math.max(.4, maxH / cssH) : 1;
     const w2 = cssW * k, h2 = cssH * k, dpr = Math.min(2, window.devicePixelRatio || 1);
     G.cv.style.width = w2 + 'px'; G.cv.style.height = h2 + 'px'; G.cv.width = Math.round(w2 * dpr); G.cv.height = Math.round(h2 * dpr);
     G.s = vertical ? w2 / TH : w2 / TW; G.dpr = dpr;
     G.stage.classList.toggle('vert', vertical);
+    G.stage.style.setProperty('--frame', (VF * G.s) + 'px');
     G.tableImg = null;
   }
+  /** no celular deitado, rola a página para a mesa ocupar a tela */
+  function fitScroll() {
+    if (!G || !G.compact || G.vertical || !G.stage) return;
+    const topH = (document.querySelector('.topbar') || {}).offsetHeight || 56;
+    const y = G.stage.getBoundingClientRect().top + window.scrollY - topH - 4;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  }
   function setT(ctx) {
-    const s = G.s * G.dpr;
-    if (G.vertical) ctx.setTransform(0, s, -s, 0, (H + FR) * s, FR * s);
-    else ctx.setTransform(s, 0, 0, s, FR * s, FR * s);
+    const s = G.s * G.dpr, VF = G.vf || FR;
+    if (G.vertical) ctx.setTransform(0, s, -s, 0, (H + VF) * s, VF * s);
+    else ctx.setTransform(s, 0, 0, s, VF * s, VF * s);
   }
   function toWorld(e) {
-    const r = G.cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, s = G.s;
-    return G.vertical ? { x: py / s - FR, y: H + FR - px / s } : { x: px / s - FR, y: py / s - FR };
+    const r = G.cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, s = G.s, VF = G.vf || FR;
+    return G.vertical ? { x: py / s - VF, y: H + VF - px / s } : { x: px / s - VF, y: py / s - VF };
   }
 
   // ----- mesa desenhada uma vez (madeira, feltro, diamantes, caçapas) -----

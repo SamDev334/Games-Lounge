@@ -347,9 +347,9 @@
 .cfold .cf-body { padding: 0 14px 14px; }
 .cfold[open] .cf-body { animation: cfadeup .3s ease-out; }
 .cf-lab { font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 14px 0 7px; }
-.tc-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; scroll-snap-type: x proximity; }
-.tc-row::-webkit-scrollbar { display: none; }
-.tc-row .tc-item { flex: none; min-width: 66px; padding: 7px 10px; border-width: 1.5px; scroll-snap-align: start; }
+/* tempos em grade (todos visíveis: no PC a rolagem lateral escondida impedia escolher) */
+.tc-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
+.tc-row .tc-item { min-width: 0; padding: 7px 6px; border-width: 1.5px; }
 .tc-row .tc-item b { font-size: 13.5px; } .tc-row .tc-item span { font-size: 9.5px; }
 .cmoves .moves { max-height: 220px; }
 .moves .mv { transition: background .2s; }

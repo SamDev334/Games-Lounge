@@ -5,7 +5,7 @@
   'use strict';
   const Core = {};
   window.Core = Core;
-  Core.VERSION = '2.2 · 03/12/2026';
+  Core.VERSION = '2.3 · 03/12/2026';
 
   Core.$ = (s, r) => (r || document).querySelector(s);
   Core.$$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -128,11 +128,13 @@
   document.addEventListener('pointerdown', () => { ctx(); }, { once: true });
 
   // ---------- modal / toast ----------
-  /** modal({title, body: string|Node, buttons:[{text, cls, value}], dismiss:true}) -> Promise<value> */
+  /** modal({title, body: string|Node, buttons:[{text, cls, value}], dismiss:true, ref}) -> Promise<value>  (ref.close(v) fecha) */
   Core.modal = function (o) {
     return new Promise(resolve => {
       const root = Core.$('#modal-root');
-      const done = v => { back.remove(); resolve(v); };
+      let closed = false;
+      const done = v => { if (closed) return; closed = true; back.remove(); resolve(v); };
+      if (o.ref) o.ref.close = done;                      // permite fechar pelo código (ex.: o prazo de uma jogada online acabou)
       const btns = (o.buttons || [{ text: 'OK', cls: 'primary', value: true }]).map(b =>
         Core.h('button', { class: 'btn ' + (b.cls || ''), onclick: () => done(b.value) }, b.text));
       const body = Core.h('div', { class: 'body' });

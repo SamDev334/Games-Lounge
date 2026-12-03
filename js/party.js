@@ -12,8 +12,10 @@
      onGuestStart(),                        // convidado entrou: monte a interface
      onPub(pub),                            // convidado recebeu um novo estado
      onAct(uid, act),                       // anfitrião recebeu uma ação de um convidado
-     onLeft()                               // sessão encerrada: volte para a tela inicial
+     onLeft(),                              // sessão encerrada: volte para a tela inicial
+     onPriv(data)                           // convidado recebeu dados só dele (private/<sala>/<uid>)
    });
+   P.sendPrivate(uid, data)                 // anfitrião: envia dados que só aquele convidado pode ler
    ============================================================ */
 (function () {
   'use strict';
@@ -119,6 +121,20 @@
       S.pt = setTimeout(() => { S.pt = null; const g = S.pending; S.pending = null; if (g && !S.left) S.publishNow(g()); }, 40);
     };
     S.isOnline = uid => S.online[uid] !== false;
+    /** anfitrião: dados privados de um convidado (as regras só deixam o próprio convidado ler) */
+    S.privKeys = {};
+    S.sendPrivate = function (uid, data) {
+      if (S.role !== 'host' || !S.rid || !uid) return Promise.resolve(false);
+      const key = JSON.stringify(data == null ? null : data);
+      if (S.privKeys[uid] === key) return Promise.resolve(true);
+      S.privKeys[uid] = key;
+      return So().db.ref('private/' + S.rid + '/' + uid).set(data == null ? null : JSON.parse(key)).then(() => true).catch(e => { console.error(e); delete S.privKeys[uid]; return false; });
+    };
+    function clearPrivate() {
+      const so = So(), rid = S.rid; if (!so || !rid) return;
+      Object.keys(S.privKeys).forEach(u => so.db.ref('private/' + rid + '/' + u).remove().catch(() => { }));
+      S.privKeys = {};
+    }
 
     // ---------- convidado ----------
     function guestStart() {
@@ -129,6 +145,7 @@
       on(S.room.child('pub'), 'value', s => { if (s.val() && !S.left) o.onPub && o.onPub(s.val()); });
       on(S.room.child('status'), 'value', s => { if (s.val() == null && !S.left) { Core.toast('A sala foi encerrada'); S.leave(false, true); } });
       S.offs.push(so.watchPresence(S.hostUid, online => { if (!S.left && !online) Core.toast('O anfitrião está offline…', 3500); }));
+      if (o.onPriv) on(so.db.ref('private/' + S.rid + '/' + so.user.uid), 'value', s => { if (!S.left) o.onPriv(s.val()); });
     }
     S.send = function (act) {
       if (S.role !== 'guest' || !S.room || !So().user) return Promise.resolve();
@@ -153,6 +170,7 @@
         if (!ok) return;
       }
       const so = So(), role = S.role, room = S.room, rid = S.rid;
+      if (role === 'host') clearPrivate();
       cleanup(); S.role = null;
       try {
         if (role === 'host') await room.remove();
@@ -162,7 +180,7 @@
       o.onLeft && o.onLeft();
     };
     /** chamada no unmount: solta os ouvintes sem apagar a sala de quem só saiu da tela */
-    S.destroy = function () { const had = S.role; cleanup(); if (had === 'host' && S.room) S.room.remove().catch(() => { }); S.role = null; };
+    S.destroy = function () { const had = S.role; if (had === 'host') clearPrivate(); cleanup(); if (had === 'host' && S.room) S.room.remove().catch(() => { }); S.role = null; };
     return S;
   }
   window.Party = { create };

@@ -161,12 +161,18 @@
 
   // ---------------- montagem ----------------
   function mount(root) {
-    M = { root, tok: {}, speed: 1, is3d: Core.store.get('metro.3d', true), skill: Core.store.get('metro.skill', 1), N: Core.store.get('metro.n', 4), cash: Core.store.get('metro.cash2', 2500), limit: Core.store.get('metro.limit', 60), spectator: false };
+    M = { root, tok: {}, speed: 1, is3d: Core.store.get('metro.3d', true), skill: Core.store.get('metro.skill', 1), N: Core.store.get('metro.n', 4), cash: Core.store.get('metro.cash2', 2500), limit: Core.store.get('metro.limit', 60), spectator: false, live: new Set(), dlgRef: {}, asks: [], waiters: {}, notes: [] };
     root.append(Core.topbar('METRÓPOLE', h('button', { class: 'btn icon', title: 'Regras', onclick: showRules }, '?')));
     M.box = h('div', { class: 'mp' }); root.append(M.box);
+    M.P = Party.create({
+      game: 'metropole', title: '🏙 Sala da Metrópole', key: 'metro.room', max: 5, box: M.box, createLabel: '🏙 Criar sala e convidar',
+      extra: friends => ({ n: Math.min(6, Math.max(M.N, friends.length + 1)) }),
+      onHostStart: hostStart, onGuestStart: guestStart, onPub: onPub, onAct: onAct, onLeft: () => { if (M) { M.mode = null; showSetup(); } }
+    });
     showSetup();
+    if (Core.pendingRoom && Core.pendingRoom.game === 'metropole') { const inv = Core.pendingRoom; Core.pendingRoom = null; M.P.join(inv); }
   }
-  function unmount() { if (M) { M.tok = {}; } M = null; }
+  function unmount() { if (M) { M.tok = {}; Object.values(M.waiters || {}).forEach(w => clearTimeout(w.t)); M.P.destroy(); } M = null; }
 
   function showRules() {
     Core.modal({
@@ -188,7 +194,7 @@
   }
 
   function showSetup() {
-    M.tok = {}; M.box.innerHTML = '';
+    M.tok = {}; M.mode = null; M.ui = null; M.box.innerHTML = '';
     const seg = (arr, key, store) => {
       const wrap = h('div', { class: 'seg full' });
       arr.forEach(([k, t]) => wrap.append(h('button', { class: M[key] === k ? 'active' : '', onclick: e => { M[key] = k; Core.store.set(store, k); Core.$$('button', wrap).forEach(b => b.classList.remove('active')); e.currentTarget.classList.add('active'); } }, t)));
@@ -204,22 +210,28 @@
       h('div', { class: 'panel' }, h('h3', null, 'Os rivais'), h('div', { class: 'small muted', style: { lineHeight: 1.7 } }, PERSONAS.map(p => `${p.emoji} ${p.name} — ${p.desc}`).join(' · ')),
         h('label', { class: 'row small', style: { marginTop: '10px' } }, h('span', { class: 'switch' }, spec, h('i')), h('span', null, 'Modo espectador (só IAs jogam)'))),
       h('button', { class: 'btn primary lg block', onclick: startGame }, '▶ Começar partida'),
+      (() => { const l = M.P.lobbyEl(); return l ? h('div', null, l) : null; })(),
+      h('div', { class: 'small muted center' }, 'Online: convide até 5 amigos. Vagas livres (conforme “Quantos jogadores?”) viram IAs.'),
       h('button', { class: 'btn block', onclick: showRules }, '📖 Ver regras')));
   }
 
   function startGame() {
-    M.tok = {}; const tok = M.tok;
-    const N = M.N, pool = shuffle(PERSONAS), players = [];
+    M.mode = 'offline'; M.tok = {}; const tok = M.tok;
+    initGame(M.N, M.spectator ? [] : [{ name: Core.settings.name, face: '🙂', uid: '' }]);
+    buildUI(); renderState();
+    runGame(tok).catch(e => { if (!(e instanceof Abort)) console.error(e); });
+  }
+  /** humans: [{name, face, uid}] ocupam os primeiros lugares; o resto vira IA */
+  function initGame(N, humans) {
+    const pool = shuffle(PERSONAS), players = [];
     for (let i = 0; i < N; i++) {
-      const human = i === 0 && !M.spectator;
-      const st = human ? null : pool.pop();
-      players.push({ id: i, name: human ? Core.settings.name : st.name, emoji: TOKENS[i], face: human ? '🙂' : st.emoji, color: PCOL[i], human, ai: st, cash: M.cash, debt: 0, pos: 0, jail: 0, jailCards: 0, bankrupt: false, lastTrade: -9 });
+      const hu = humans[i], st = hu ? null : pool.pop();
+      players.push({ id: i, name: hu ? hu.name : st.name, emoji: TOKENS[i], face: hu ? hu.face || '🙂' : st.emoji, color: PCOL[i], human: !!hu, uid: hu ? hu.uid || '' : '', ai: st, cash: M.cash, debt: 0, pos: 0, jail: 0, jailCards: 0, bankrupt: false, lastTrade: -9 });
     }
+    M.N = N; M.asks = []; M.waiters = {}; M.askSeq = 0; M.notes = []; M.noteSeq = 0; M.cardEv = null; M.overPub = null; M.tradeBusy = false;
     M.players = players; M.props = T.map(() => ({ owner: -1, h: 0, mort: false }));
     M.turn = 0; M.round = 1; M.doubles = 0; M.dice = [0, 0]; M.speed = 1; M.log = []; M.lastHumanOffer = -9; M.nTrades = 0; M.nBuilt = 0; M.nBank = 0; M.offers = {};
     M.deck = shuffle(CARDS.slice());
-    buildUI(); renderState();
-    runGame(tok).catch(e => { if (!(e instanceof Abort)) console.error(e); });
   }
 
   // ---------------- interface ----------------
@@ -243,7 +255,7 @@
     board.append(h('div', { class: 'mp-center' }, h('div', { class: 'mp-title' }, 'METRÓPOLE'), M.ui.info, M.ui.dice, M.ui.msg));
     M.stage = h('div', { class: 'mp-stage ' + (M.is3d ? 'd3' : 'flat') }, board);
     M.box.append(M.stage, M.ui.ctl, M.ui.players, M.ui.log,
-      h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn sm', onclick: showSetup }, '⚙ Novo jogo'),
+      h('div', { class: 'row', style: { justifyContent: 'center' } }, M.mode === 'host' || M.mode === 'guest' ? h('button', { class: 'btn sm danger', onclick: () => M.P.leave(true) }, '⎋ Sair') : h('button', { class: 'btn sm', onclick: showSetup }, '⚙ Novo jogo'),
         h('button', { class: 'btn sm', onclick: e => { M.is3d = !M.is3d; Core.store.set('metro.3d', M.is3d); M.stage.className = 'mp-stage ' + (M.is3d ? 'd3' : 'flat'); e.currentTarget.textContent = M.is3d ? '▦ 2D' : '🧊 3D'; renderState(); } }, M.is3d ? '▦ 2D' : '🧊 3D'), h('button', { class: 'btn sm', onclick: showRules }, '📖 Regras'), h('button', { class: 'btn sm', onclick: () => { M.speed = M.speed > .5 ? .25 : 1; Core.toast(M.speed < 1 ? 'Velocidade rápida' : 'Velocidade normal'); } }, '⏩ Velocidade')));
   }
   const dieEl = v => {
@@ -282,13 +294,19 @@
       owned(p).forEach(t => dots.append(h('i', { class: M.props[t.i].mort ? 'mort' : '', title: t.n, style: { background: t.g ? GR[t.g].c : '#ffd166' } }, M.props[t.i].h ? (M.props[t.i].h === 5 ? 'H' : M.props[t.i].h) : '')));
       M.ui.players.append(h('button', { class: 'mp-pl' + (M.turn === p.id ? ' turn' : '') + (p.bankrupt ? ' out' : ''), onclick: () => showPlayer(p) },
         h('div', { class: 'pt', style: { background: p.color } }, p.emoji),
-        h('div', { class: 'grow' }, h('b', null, p.name + (p.human ? ' (você)' : '')), h('div', { class: 'pcash' }, p.bankrupt ? 'Faliu' : fmt(p.cash) + (p.debt ? ` · dívida ${fmt(p.debt)}` : '')), dots),
+        h('div', { class: 'grow' }, h('b', null, p.name + (isMe(p) ? ' (você)' : p.uid ? ' 🌐' : '')), h('div', { class: 'pcash' }, p.bankrupt ? 'Faliu' : fmt(p.cash) + (p.debt ? ` · dívida ${fmt(p.debt)}` : '')), dots),
         p.jail ? h('span', { class: 'chip' }, '🚓') : null, p.jailCards ? h('span', { class: 'chip' }, '🎟' + p.jailCards) : null));
     });
+    if (M.mode === 'host') pubSchedule();
   }
   function say(t) {
     M.log.push(t); if (M.log.length > 40) M.log.shift();
-    if (M.ui) { M.ui.msg.textContent = t; M.ui.log.innerHTML = ''; M.log.slice(-5).reverse().forEach((l, i) => M.ui.log.append(h('div', { class: i ? 'old' : '' }, l))); }
+    renderLog();
+    if (M.mode === 'host') pubSchedule();
+  }
+  function renderLog() {
+    if (!M.ui || !M.log.length) return;
+    M.ui.msg.textContent = M.log[M.log.length - 1]; M.ui.log.innerHTML = ''; M.log.slice(-5).reverse().forEach((l, i) => M.ui.log.append(h('div', { class: i ? 'old' : '' }, l)));
   }
   const wait = async ms => { const tok = M.tok; await sleep(ms * M.speed); if (!M || M.tok !== tok) throw new Abort(); };
 
@@ -310,7 +328,7 @@
     Core.modal({ title: '', body, buttons: [{ text: 'Fechar', cls: 'primary', value: 1 }] });
   }
   function showPlayer(p) {
-    if (p.human) { openManage(p, { view: true }); return; }
+    if (isMe(p)) { openManage(p, { view: true }); return; }
     const list = owned(p);
     const body = h('div', null, h('div', { class: 'small' }, `${p.emoji} ${p.name} · ${fmt(p.cash)}${p.debt ? ` · dívida ${fmt(p.debt)}` : ''} · patrimônio ${fmt(netWorth(p))}`),
       h('div', { style: { marginTop: '8px' } }, list.length ? list.map(t => h('div', { class: 'row small', style: { padding: '3px 0' } }, h('i', { class: 'sw', style: { background: t.g ? GR[t.g].c : '#ffd166' } }), h('span', { class: 'grow' }, t.n), h('span', { class: 'muted' }, (M.props[t.i].mort ? 'hipotecada ' : '') + (M.props[t.i].h ? rentLabel(M.props[t.i].h) : '')))) : h('div', { class: 'muted small' }, 'Sem propriedades.')));
@@ -342,15 +360,17 @@
   }
   async function endGame() {
     const rank = M.players.slice().sort((a, b) => (b.bankrupt ? -1e9 : netWorth(b)) - (a.bankrupt ? -1e9 : netWorth(a)));
-    const w = rank[0], youWon = w.human;
+    const w = rank[0], youWon = isMe(w);
     renderState(); setCtl('wait');
     Core.snd(youWon ? 'win' : 'lose'); if (youWon) Core.addStat('metropoleWin');
     const body = h('div', null, h('div', null, M.limit && alive().length > 1 ? 'Fim das rodadas! Maior patrimônio vence.' : 'Último investidor de pé!'),
       h('div', { style: { marginTop: '8px' } }, rank.map((p, i) => h('div', { class: 'row sb small', style: { padding: '3px 0' } }, h('span', null, `${i + 1}º ${p.emoji} ${p.name}`), h('b', null, p.bankrupt ? 'faliu' : fmt(netWorth(p)))))));
     M.result = rank.map(p => ({ name: p.name, worth: p.bankrupt ? null : netWorth(p) })); M.winner = w.name; M.endRound = M.round;
-    const v = await Core.modal({ title: youWon ? 'Você venceu! 🏆' : `${w.name} venceu!`, body, buttons: [{ text: 'Menu', cls: 'ghost', value: 'm' }, { text: 'Jogar de novo', cls: 'primary', value: 'r' }] });
+    if (M.mode === 'host') { M.asks = []; M.overPub = { text: M.limit && alive().length > 1 ? 'Fim das rodadas! Maior patrimônio vence.' : 'Último investidor de pé!', win: w.id, rank: rank.map(p => ({ n: p.name, e: p.emoji, w: p.bankrupt ? null : netWorth(p) })) }; await pubNow(); }
+    const online = M.mode === 'host';
+    const v = await Core.modal({ title: youWon ? 'Você venceu! 🏆' : `${w.name} venceu!`, body, buttons: online ? [{ text: 'Sair da sala', cls: 'primary', value: 'leave' }] : [{ text: 'Menu', cls: 'ghost', value: 'm' }, { text: 'Jogar de novo', cls: 'primary', value: 'r' }] });
     if (!M) return;
-    if (v === 'r') showSetup(); else Core.go('');
+    if (v === 'leave') M.P.leave(false); else if (v === 'r') showSetup(); else Core.go('');
   }
 
   async function takeTurn(p) {
@@ -376,10 +396,12 @@
       if (dbl && !fromJail) { again = true; say(`Dobles! ${p.name} joga de novo.`); await wait(500); }
     } while (again);
     if (p.bankrupt) return;
-    if (p.human) { setCtl('end', p); await humanChoice(); setCtl('wait'); }
+    if (isRemote(p)) await askRemote(p, 'turn', { end: 1 }, 60000, 'end');
+    else if (p.human) { setCtl('end', p); await humanChoice(); setCtl('wait'); }
     else await aiPost(p);
   }
   async function waitRoll(p) {
+    if (isRemote(p)) { renderState(); await askRemote(p, 'turn', { roll: 1, dbl: M.doubles ? 1 : 0 }, 60000, 'roll'); return; }
     if (p.human) { renderState(); setCtl('roll', p); await humanChoice(); setCtl('wait'); } else await wait(450);
   }
   async function doRoll(p) {
@@ -431,7 +453,8 @@
     if (c.t !== 'jailcard') M.deck.push(c);
     Core.snd('card');
     const title = c.k === 's' ? '🍀 SORTE' : '⚡ REVÉS';
-    if (p.human) await Core.modal({ title, body: h('div', { class: 'cardtxt' }, c.tx), buttons: [{ text: 'OK', cls: 'primary', value: 1 }], dismiss: false });
+    if (isRemote(p)) { M.cardEv = { id: ++M.noteSeq, seat: p.id, title, tx: c.tx }; say(`${p.name} comprou ${title}: ${c.tx}`); await wait(2200); }
+    else if (p.human) await Core.modal({ title, body: h('div', { class: 'cardtxt' }, c.tx), buttons: [{ text: 'OK', cls: 'primary', value: 1 }], dismiss: false });
     else { say(`${p.name} comprou ${title}: ${c.tx}`); await wait(1700); }
     await applyCard(p, c);
   }
@@ -471,7 +494,14 @@
   }
   async function raiseFunds(p, need, toId) {
     if (liquidPotential(p) < need) { await declareBankrupt(p, toId); return; }
-    if (p.human) {
+    if (isRemote(p)) {
+      while (p.cash < need) {
+        const r = await askRemote(p, 'raise', { need, to: toId }, 90000, 'auto');
+        if (r === 'b') { await declareBankrupt(p, toId); return; }
+        if (r === 'auto') { aiRaise(p, need); break; }
+        if (p.cash < need) notify(p, `Você ainda precisa de ${fmt(need - p.cash)}.`);
+      }
+    } else if (p.human) {
       while (p.cash < need) {
         const ui = manageNode(p, need);
         const r = await Core.modal({ title: `Levantar dinheiro: ${fmt(need)}`, body: ui.node, dismiss: false, buttons: [{ text: 'Declarar falência', cls: 'danger', value: 'b' }, { text: 'Pagar', cls: 'primary', value: 'p' }] });
@@ -502,9 +532,14 @@
       p.cash -= t.p; M.props[i].owner = p.id; say(`${p.name} comprou ${t.n} por ${fmt(t.p)}.`); Core.snd('chip'); renderState(); await wait(500);
     } else await auction(i, p);
   }
-  async function humanBuy(p, i) {
+  function humanBuy(p, i) {
+    if (isRemote(p)) return askRemote(p, 'buy', { i }, 45000, 'auction');
+    return buyDialog(p, i);
+  }
+  async function buyDialog(p, i) {
     const t = T[i];
     while (true) {
+      if (M.mode === 'guest' && !M.dlg) return undefined;           // o prazo acabou enquanto gerenciava
       const body = h('div', null, t.g ? artBox(t) : null, h('div', { class: 'tcard-head', style: { background: t.g ? GR[t.g].c : '#6a5a1f' } }, (t.ic || '') + ' ' + t.n),
         h('p', null, `Preço: ${fmt(t.p)} · Seu dinheiro: ${fmt(p.cash)}`),
         t.g ? h('div', { class: 'small muted' }, `Aluguel ${fmt(t.r[0])} · com hotel ${fmt(t.r[5])} · cada casa ${fmt(t.hc)}`) : h('div', { class: 'small muted' }, 'Aluguel: dados × multiplicador (cresce com o nº de companhias).'));
@@ -512,9 +547,9 @@
       if (p.cash >= t.p) btns.push({ text: `Comprar ${fmt(t.p)}`, cls: 'primary', value: 'buy' });
       else btns.push({ text: '🏗 Levantar dinheiro', cls: 'blue', value: 'manage' });
       btns.push({ text: 'Leilão', cls: 'ghost', value: 'auction' });
-      const r = await Core.modal({ title: 'Propriedade livre!', body, buttons: btns, dismiss: false });
+      const r = await Core.modal({ title: 'Propriedade livre!', body, buttons: btns, dismiss: false, ref: M.dlgRef });
       if (r === 'manage') { await openManage(p); continue; }
-      return r;
+      return r || 'auction';
     }
   }
   async function auction(i, starter) {
@@ -539,13 +574,17 @@
     renderState(); await wait(600);
   }
   async function humanBid(p, i, bid, leader) {
+    if (isRemote(p)) return +(await askRemote(p, 'bid', { i, bid, leader }, 25000, 0)) || 0;
+    return bidDialog(p, i, bid, leader);
+  }
+  async function bidDialog(p, i, bid, leader) {
     const t = T[i];
     const opts = [10, 50, 100].filter(n => bid + n <= p.cash);
     const body = h('div', null, h('div', { class: 'tcard-head', style: { background: t.g ? GR[t.g].c : '#6a5a1f' } }, t.n),
       h('p', null, `Lance atual: ${bid ? fmt(bid) + ' (' + M.players[leader].name + ')' : 'nenhum'} · Preço de tabela: ${fmt(t.p)}`), h('div', { class: 'small muted' }, `Seu dinheiro: ${fmt(p.cash)}`));
     const buttons = opts.map(n => ({ text: `+${n}`, cls: 'primary', value: bid + n })); buttons.push({ text: 'Passar', cls: 'ghost', value: 0 });
     if (!opts.length && bid === 0 && p.cash >= 10) buttons.unshift({ text: `Dar ${fmt(Math.min(p.cash, 10))}`, cls: 'primary', value: Math.min(p.cash, 10) });
-    return await Core.modal({ title: 'Leilão', body, buttons, dismiss: false });
+    return (await Core.modal({ title: 'Leilão', body, buttons, dismiss: false, ref: M.dlgRef })) || 0;
   }
 
   // ---------------- prisão ----------------
@@ -560,11 +599,15 @@
     say(`${p.name} continua preso (${p.jail - 1}/3).`); await wait(700); return { stay: true };
   }
   async function humanJail(p) {
+    if (isRemote(p)) return askRemote(p, 'jail', {}, 30000, 'roll');
+    setCtl('wait');
+    return jailDialog(p);
+  }
+  async function jailDialog(p) {
     const btns = [{ text: 'Tentar dobles', cls: 'ghost', value: 'roll' }];
     if (p.cash >= 50) btns.unshift({ text: 'Pagar $50', cls: 'primary', value: 'pay' });
     if (p.jailCards) btns.unshift({ text: 'Usar carta 🎟', cls: 'good', value: 'card' });
-    setCtl('wait');
-    return await Core.modal({ title: '🚓 Você está na Prisão', body: `Tentativa ${p.jail} de 3. Pague $50, use uma carta ou tente tirar dobles.`, buttons: btns, dismiss: false });
+    return (await Core.modal({ title: '🚓 Você está na Prisão', body: `Tentativa ${p.jail} de 3. Pague $50, use uma carta ou tente tirar dobles.`, buttons: btns, dismiss: false, ref: M.dlgRef })) || 'roll';
   }
 
   // ---------------- construção / hipoteca (direto no terreno) ----------------
@@ -596,21 +639,30 @@
     for (let guard = 0; guard < 6; guard++) {
       const pr = M.props[i];
       if (!canBuild(p, i)) {
-        if (guard === 0 && pr.h < 5 && !pr.mort && M.props[i].owner === p.id && p.cash < t.hc) Core.toast(`Sem dinheiro para construir (${fmt(t.hc)}).`);
+        if (guard === 0 && pr.h < 5 && !pr.mort && M.props[i].owner === p.id && p.cash < t.hc) notify(p, `Sem dinheiro para construir (${fmt(t.hc)}).`);
         return;
       }
+      const r = isRemote(p) ? await askRemote(p, 'build', { i }, 30000, 'no') : await buildDialog(p, i);
+      if (!r || r === 'no') return;
+      if (r === 'hotel' && canHotel(p, i)) { const hh = pr.h; doHotel(p, i); say(`${p.name} construiu um hotel em ${t.n}!`); if (hh === 5) return; }
+      else if (canBuild(p, i)) { const hotel = pr.h === 4; doBuild(p, i); say(`${p.name} construiu ${hotel ? 'um hotel' : 'uma casa'} em ${t.n}.`); }
+      else return;
+      Core.snd('chip'); renderState(); await wait(350);
+    }
+  }
+  /** pergunta (local) se constrói no terreno i: 'no' | 'house' | 'hotel' */
+  async function buildDialog(p, i) {
+    const t = T[i], pr = M.props[i];
+    {
       const hotel = pr.h === 4;
       const body = h('div', null, artBox(t), h('div', { class: 'tcard-head', style: { background: GR[t.g].c } }, t.n),
         h('p', null, `Hoje: ${rentLabel(pr.h)} · aluguel ${fmt(t.r[pr.h])}`),
         h('p', null, `Depois: ${rentLabel(pr.h + 1)} · aluguel `, h('b', { class: 'good-t' }, fmt(t.r[pr.h + 1]))),
         h('div', { class: 'small muted' }, `Custo ${fmt(t.hc)} · Seu dinheiro ${fmt(p.cash)}`));
-      const btns = [{ text: 'Agora não', cls: 'ghost', value: false }];
+      const btns = [{ text: 'Agora não', cls: 'ghost', value: 'no' }];
       if (pr.h <= 3 && canHotel(p, i)) { body.append(h('p', { class: 'small', style: { marginTop: '6px' } }, `🏨 Hotel direto: ${fmt(hotelCost(i))} — aluguel `, h('b', { class: 'good-t' }, fmt(t.r[5])))); btns.push({ text: `🏨 Hotel direto ${fmt(hotelCost(i))}`, cls: 'blue', value: 'hotel' }); }
-      btns.push({ text: `${hotel ? '🏨' : '🏠'} ${hotel ? 'Hotel' : 'Casa'} ${fmt(t.hc)}`, cls: 'primary', value: true });
-      const r = await Core.modal({ title: hotel ? '🏨 Construir hotel?' : '🏠 Construir?', body, dismiss: false, buttons: btns });
-      if (!r) return;
-      if (r === 'hotel') { doHotel(p, i); say(`${p.name} construiu um hotel em ${t.n}!`); } else { doBuild(p, i); say(`${p.name} construiu ${hotel ? 'um hotel' : 'uma casa'} em ${t.n}.`); }
-      Core.snd('chip'); renderState(); await wait(350);
+      btns.push({ text: `${hotel ? '🏨' : '🏠'} ${hotel ? 'Hotel' : 'Casa'} ${fmt(t.hc)}`, cls: 'primary', value: 'house' });
+      return (await Core.modal({ title: hotel ? '🏨 Construir hotel?' : '🏠 Construir?', body, dismiss: false, buttons: btns, ref: M.dlgRef })) || 'no';
     }
   }
 
@@ -632,11 +684,11 @@
           const nextR = t.t === 'prop' && pr.h < 5 ? ` → ${fmt(t.r[pr.h + 1])}` : '';
           node.append(h('div', { class: 'mg-row' },
             h('div', { class: 'grow' }, h('b', null, t.n), h('div', { class: 'small muted' }, (pr.mort ? '🔒 hipotecada' : t.t === 'prop' ? `${rentLabel(pr.h)} · aluguel ${fmt(t.r[pr.h])}${nextR}` : `${t.ic} aluguel ${COMP_MULT[nOwned(p.id, COMPS)]}× dados`))),
-            t.t === 'prop' && !pr.mort && pr.h < 5 ? h('button', { class: 'btn sm' + (canBuild(p, t.i) ? '' : ' disabled'), onclick: () => { if (canBuild(p, t.i)) { doBuild(p, t.i); Core.snd('chip'); renderState(); render(); } } }, `${pr.h === 4 ? '🏨' : '🏠'} ${fmt(t.hc)}`) : null,
-            t.t === 'prop' && !pr.mort && pr.h < 4 ? h('button', { class: 'btn sm blue' + (canHotel(p, t.i) ? '' : ' disabled'), title: 'Paga as casas que faltam e já recebe o hotel', onclick: () => { if (canHotel(p, t.i)) { doHotel(p, t.i); Core.snd('chip'); renderState(); render(); } } }, `🏨 Hotel direto ${fmt(hotelCost(t.i))}`) : null,
-            t.t === 'prop' && pr.h ? h('button', { class: 'btn sm' + (canSell(p, t.i) ? '' : ' disabled'), onclick: () => { if (canSell(p, t.i)) { doSell(p, t.i); renderState(); render(); } } }, `Vender +${fmt(t.hc / 2)}`) : null,
-            pr.mort ? h('button', { class: 'btn sm good' + (canUnmortgage(p, t.i) ? '' : ' disabled'), onclick: () => { if (canUnmortgage(p, t.i)) { doUnmortgage(p, t.i); renderState(); render(); } } }, `Resgatar ${fmt(unmortCost(t))}`)
-              : h('button', { class: 'btn sm' + (canMortgage(p, t.i) ? '' : ' disabled'), onclick: () => { if (canMortgage(p, t.i)) { doMortgage(p, t.i); renderState(); render(); } } }, `Hipotecar +${fmt(mortVal(t))}`)));
+            t.t === 'prop' && !pr.mort && pr.h < 5 ? h('button', { class: 'btn sm' + (canBuild(p, t.i) ? '' : ' disabled'), onclick: () => { if (canBuild(p, t.i)) { op(p, 'build', t.i); render(); } } }, `${pr.h === 4 ? '🏨' : '🏠'} ${fmt(t.hc)}`) : null,
+            t.t === 'prop' && !pr.mort && pr.h < 4 ? h('button', { class: 'btn sm blue' + (canHotel(p, t.i) ? '' : ' disabled'), title: 'Paga as casas que faltam e já recebe o hotel', onclick: () => { if (canHotel(p, t.i)) { op(p, 'hotel', t.i); render(); } } }, `🏨 Hotel direto ${fmt(hotelCost(t.i))}`) : null,
+            t.t === 'prop' && pr.h ? h('button', { class: 'btn sm' + (canSell(p, t.i) ? '' : ' disabled'), onclick: () => { if (canSell(p, t.i)) { op(p, 'sell', t.i); render(); } } }, `Vender +${fmt(t.hc / 2)}`) : null,
+            pr.mort ? h('button', { class: 'btn sm good' + (canUnmortgage(p, t.i) ? '' : ' disabled'), onclick: () => { if (canUnmortgage(p, t.i)) { op(p, 'unmort', t.i); render(); } } }, `Resgatar ${fmt(unmortCost(t))}`)
+              : h('button', { class: 'btn sm' + (canMortgage(p, t.i) ? '' : ' disabled'), onclick: () => { if (canMortgage(p, t.i)) { op(p, 'mort', t.i); render(); } } }, `Hipotecar +${fmt(mortVal(t))}`)));
         });
       });
     };
@@ -646,8 +698,27 @@
   async function openManage(p, o) {
     if (M.manageOpen) return; M.manageOpen = true;
     const ui = manageNode(p, 0);
+    M.live.add(ui.render);                                   // convidado: o painel se atualiza quando o anfitrião confirma
     await Core.modal({ title: o && o.view ? 'Seu patrimônio' : '🏗 Gerenciar propriedades', body: ui.node, buttons: [{ text: 'Fechar', cls: 'primary', value: 1 }] });
+    M.live.delete(ui.render);
     M.manageOpen = false; renderState();
+  }
+  /** construir, vender, hipotecar, empréstimo… (no convidado vira um pedido ao anfitrião, que confere e aplica) */
+  function op(p, kind, i, n) {
+    if (M.mode === 'guest') { M.P.send({ type: kind, b: i || 0, c: n || 0 }); return true; }
+    i = Math.round(+i || 0); n = Math.round(+n || 0);
+    const okI = i >= 0 && i < 40 && isOwnable(T[i]);
+    let ok = false;
+    if (kind === 'build' && okI && canBuild(p, i)) { doBuild(p, i); ok = true; if (p.uid) say(`${p.name} construiu em ${T[i].n}.`); }
+    else if (kind === 'hotel' && okI && canHotel(p, i)) { doHotel(p, i); ok = true; if (p.uid) say(`${p.name} construiu um hotel em ${T[i].n}!`); }
+    else if (kind === 'sell' && okI && canSell(p, i)) { doSell(p, i); ok = true; }
+    else if (kind === 'mort' && okI && canMortgage(p, i)) { doMortgage(p, i); ok = true; }
+    else if (kind === 'unmort' && okI && canUnmortgage(p, i)) { doUnmortgage(p, i); ok = true; }
+    else if (kind === 'loan' && [100, 200, 500].includes(n) && p.debt + n <= LOAN_MAX) { p.debt += n; p.cash += n; ok = true; }
+    else if (kind === 'repay' && [100, 200, 500].includes(n) && p.debt >= n && p.cash >= n) { p.debt -= n; p.cash -= n; ok = true; }
+    else if (kind === 'payall' && p.debt > 0 && p.cash >= p.debt) { p.cash -= p.debt; p.debt = 0; ok = true; }
+    if (ok) { if (kind === 'build' || kind === 'hotel') Core.snd('chip'); renderState(); }
+    return ok;
   }
 
   // ---------------- banco (empréstimos) ----------------
@@ -659,12 +730,14 @@
       body.append(h('div', { class: 'row sb' }, h('span', null, 'Dinheiro'), h('b', null, fmt(p.cash))), h('div', { class: 'row sb' }, h('span', null, 'Dívida com o banco'), h('b', { class: p.debt ? 'bad' : '' }, fmt(p.debt))),
         h('p', { class: 'small muted' }, `Limite de empréstimo: ${fmt(LOAN_MAX)}. Juros de 10% da dívida a cada passagem pelo Ponto de Partida.`),
         h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '8px' } },
-          [100, 200, 500].map(n => h('button', { class: 'btn sm' + (p.debt + n <= LOAN_MAX ? '' : ' disabled'), onclick: () => { if (p.debt + n <= LOAN_MAX) { p.debt += n; p.cash += n; renderState(); render(); } } }, `Pegar ${fmt(n)}`)),
-          [100, 200, 500].map(n => h('button', { class: 'btn sm good' + (p.debt >= n && p.cash >= n ? '' : ' disabled'), onclick: () => { if (p.debt >= n && p.cash >= n) { p.debt -= n; p.cash -= n; renderState(); render(); } } }, `Pagar ${fmt(n)}`)),
-          h('button', { class: 'btn sm good' + (p.debt > 0 && p.cash >= p.debt ? '' : ' disabled'), onclick: () => { if (p.debt > 0 && p.cash >= p.debt) { p.cash -= p.debt; p.debt = 0; renderState(); render(); } } }, 'Quitar tudo')));
+          [100, 200, 500].map(n => h('button', { class: 'btn sm' + (p.debt + n <= LOAN_MAX ? '' : ' disabled'), onclick: () => { if (p.debt + n <= LOAN_MAX) { op(p, 'loan', 0, n); render(); } } }, `Pegar ${fmt(n)}`)),
+          [100, 200, 500].map(n => h('button', { class: 'btn sm good' + (p.debt >= n && p.cash >= n ? '' : ' disabled'), onclick: () => { if (p.debt >= n && p.cash >= n) { op(p, 'repay', 0, n); render(); } } }, `Pagar ${fmt(n)}`)),
+          h('button', { class: 'btn sm good' + (p.debt > 0 && p.cash >= p.debt ? '' : ' disabled'), onclick: () => { if (p.debt > 0 && p.cash >= p.debt) { op(p, 'payall'); render(); } } }, 'Quitar tudo')));
     };
     render();
+    M.live.add(render);
     await Core.modal({ title: '🏦 Banco', body, buttons: [{ text: 'Fechar', cls: 'primary', value: 1 }] });
+    M.live.delete(render);
   }
 
   // ============================================================
@@ -739,6 +812,7 @@
 
   // ---------------- negociação (jogador humano) ----------------
   async function openTrade(p) {
+    if (M.tradeBusy) { Core.toast('Aguarde a resposta da proposta anterior.'); return; }
     const others = alive().filter(q => q.id !== p.id);
     if (!others.length) return;
     const pick1 = await Core.modal({ title: '🤝 Negociar com…', body: 'Escolha o adversário:', buttons: others.map(q => ({ text: `${q.emoji} ${q.name}`, cls: 'primary', value: q.id })).concat([{ text: 'Cancelar', cls: 'ghost', value: -1 }]) });
@@ -758,26 +832,51 @@
         return c;
       };
       body.append(h('div', { class: 'tr-cols' }, col('Você oferece', p, give, () => myCash, v => { myCash = v; }), col(`${q.name} entrega`, q, take, () => hisCash, v => { hisCash = v; })),
-        h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Dica: para saber quanto a IA pede por uma propriedade, marque-a do lado dela, deixe seu dinheiro em $0 e proponha — ela responde com uma contraproposta.'));
+        h('div', { class: 'small muted', style: { marginTop: '8px' } }, q.human ? `${q.name} é um jogador de verdade: a proposta aparece na tela dele para aceitar ou recusar.` : 'Dica: para saber quanto a IA pede por uma propriedade, marque-a do lado dela, deixe seu dinheiro em $0 e proponha — ela responde com uma contraproposta.'));
     };
     render();
     const r = await Core.modal({ title: `🤝 Proposta para ${q.name}`, body, buttons: [{ text: 'Cancelar', cls: 'ghost', value: false }, { text: 'Propor', cls: 'primary', value: true }], dismiss: false });
     if (!r) return;
     if (!give.size && !take.size && !myCash && !hisCash) { Core.toast('Proposta vazia'); return; }
     const G = Array.from(give), Tk = Array.from(take);
-    const res = aiEval(q, p, G, myCash, Tk, hisCash);
-    await wait(500);
-    if (res.ok) { execTrade(p, q, G, myCash, Tk, hisCash); say(`🤝 ${q.name} aceitou a troca!`); Core.toast(`${q.name} aceitou!`); return; }
-    const ctr = aiCounter(q, p, G, myCash, Tk, hisCash);
-    if (ctr && ctr.getCash <= p.cash) {
-      const c = ctr;
-      const ok = await Core.modal({ title: `${q.emoji} Contraproposta de ${q.name}`, dismiss: false,
-        body: h('div', null, h('p', null, `${q.name} recusou a proposta, mas aceita este acordo:`),
-          h('div', { class: 'small' }, h('b', null, 'Você entrega: '), describeItems(G, c.getCash)), h('div', { class: 'small', style: { marginTop: '4px' } }, h('b', null, 'Você recebe: '), describeItems(Tk, c.giveCash))),
-        buttons: [{ text: 'Recusar', cls: 'ghost', value: false }, { text: 'Aceitar', cls: 'primary', value: true }] });
-      if (ok) { execTrade(p, q, G, c.getCash, Tk, c.giveCash); say(`🤝 ${p.name} e ${q.name} fecharam negócio.`); Core.toast('Negócio fechado!'); }
-      else say(`${p.name} recusou a contraproposta de ${q.name}.`);
-    } else { say(`${q.name} recusou a proposta.`); Core.toast(`${q.name} recusou: o valor está longe do que ele aceitaria.`, 2800); }
+    if (M.mode === 'guest') { M.P.send({ type: 'trade', b: q.id, s: [G.join('.'), Tk.join('.'), myCash, hisCash].join('|') }); Core.toast('Proposta enviada…'); return; }
+    await settleTrade(p, q, G, myCash, Tk, hisCash);
+  }
+  /** resolve uma proposta de p para q (q pode ser IA, o anfitrião ou um convidado) */
+  async function settleTrade(p, q, G, myCash, Tk, hisCash) {
+    const valid = (gc, hc) => !p.bankrupt && !q.bankrupt && G.every(i => M.props[i] && M.props[i].owner === p.id) && Tk.every(i => M.props[i] && M.props[i].owner === q.id) && p.cash >= gc && q.cash >= hc;
+    if (!G.length && !Tk.length && !myCash && !hisCash) { notify(p, 'Proposta vazia'); return; }
+    if (!valid(myCash, hisCash)) { notify(p, 'Proposta inválida (dinheiro ou propriedades mudaram).'); return; }
+    M.tradeBusy = true;
+    try {
+      if (q.human) {                                         // jogador de verdade: ele decide
+        say(`🤝 ${p.name} fez uma proposta a ${q.name}…`);
+        const ok = await offerTo(q, p, `${p.name} propõe:`, describeItems(Tk, hisCash), describeItems(G, myCash), '🤝 Proposta recebida');
+        if (ok && valid(myCash, hisCash)) { execTrade(p, q, G, myCash, Tk, hisCash); say(`🤝 ${p.name} e ${q.name} fecharam negócio.`); notify(p, `${q.name} aceitou!`); }
+        else { say(`${q.name} recusou a proposta de ${p.name}.`); notify(p, `${q.name} recusou a proposta.`); }
+        return;
+      }
+      const res = aiEval(q, p, G, myCash, Tk, hisCash);
+      await wait(500);
+      if (res.ok) { execTrade(p, q, G, myCash, Tk, hisCash); say(`🤝 ${q.name} aceitou a troca!`); notify(p, `${q.name} aceitou!`); return; }
+      const c = aiCounter(q, p, G, myCash, Tk, hisCash);
+      if (c && c.getCash <= p.cash) {
+        const ok = await offerTo(p, q, `${q.name} recusou a proposta, mas aceita este acordo:`, describeItems(G, c.getCash), describeItems(Tk, c.giveCash), `${q.emoji} Contraproposta de ${q.name}`);
+        if (ok && valid(c.getCash, c.giveCash)) { execTrade(p, q, G, c.getCash, Tk, c.giveCash); say(`🤝 ${p.name} e ${q.name} fecharam negócio.`); notify(p, 'Negócio fechado!'); }
+        else say(`${p.name} recusou a contraproposta de ${q.name}.`);
+      } else { say(`${q.name} recusou a proposta.`); notify(p, `${q.name} recusou: o valor está longe do que ele aceitaria.`); }
+    } finally { if (M) M.tradeBusy = false; }
+  }
+  /** pergunta a um humano (anfitrião ou convidado) se aceita um acordo; giveTxt/getTxt do ponto de vista dele */
+  async function offerTo(target, from, verb, giveTxt, getTxt, title) {
+    if (isRemote(target)) return (await askRemote(target, 'offer', { f: from.id, verb, give: giveTxt, get: getTxt, title }, 30000, 'no')) === 'yes';
+    return !!(await offerDialog(from, verb, giveTxt, getTxt, title));
+  }
+  function offerDialog(from, verb, giveTxt, getTxt, title) {
+    const body = h('div', null, h('p', null, `${from ? from.emoji + ' ' : ''}`, verb),
+      h('div', { class: 'small' }, h('b', null, 'Você entrega: '), giveTxt),
+      h('div', { class: 'small', style: { marginTop: '4px' } }, h('b', null, 'Você recebe: '), getTxt));
+    return Core.modal({ title: title || '🤝 Proposta', body, buttons: [{ text: 'Recusar', cls: 'ghost', value: false }, { text: 'Aceitar', cls: 'primary', value: true }], dismiss: false, ref: M.dlgRef });
   }
 
   // ---------------- IA: iniciativa de negócios ----------------
@@ -836,11 +935,9 @@
       const verb = d.kind === 'buy' ? `quer comprar de você` : d.kind === 'sell' ? 'quer vender para você' : 'propõe uma troca';
       // ponto de vista do humano: entrega o que a IA quer receber (get) + paga cashIn; recebe o que a IA entrega (give) + cashOut
       const hGive = d.get, hGetItems = d.give, hPay = d.cashIn, hRecv = d.cashOut;
-      const body = h('div', null, h('p', null, `${p.emoji} `, h('b', null, p.name), ` ${verb}:`),
-        h('div', { class: 'small' }, h('b', null, 'Você entrega: '), describeItems(hGive, hPay)),
-        h('div', { class: 'small', style: { marginTop: '4px' } }, h('b', null, 'Você recebe: '), describeItems(hGetItems, hRecv)));
-      const r = await Core.modal({ title: '🤝 Proposta recebida', body, buttons: [{ text: 'Recusar', cls: 'ghost', value: false }, { text: 'Aceitar', cls: 'primary', value: true }], dismiss: false });
-      if (r && hPay <= o.cash && hRecv <= p.cash) {
+      const r = await offerTo(o, p, `${p.name} ${verb}:`, describeItems(hGive, hPay), describeItems(hGetItems, hRecv), '🤝 Proposta recebida');
+      const still = hGive.every(i => M.props[i].owner === o.id) && hGetItems.every(i => M.props[i].owner === p.id);
+      if (r && still && hPay <= o.cash && hRecv <= p.cash) {
         execTrade(p, o, hGetItems, hRecv, hGive, hPay);              // p é "a", o (humano) é "b"
         say(`🤝 ${o.name} fechou negócio com ${p.name}.`);
       } else say(`${o.name} recusou a oferta de ${p.name}.`);
@@ -953,6 +1050,156 @@
     if (built) { say(`${p.name} construiu ${built} melhoria(s).`); Core.snd('chip'); renderState(); await wait(700); }
   }
 
-  Core.register('metropole', { mount, unmount });
-  window.MetropoleDebug = { render: () => renderState(), state: () => M, T, GT, worth, aiEval, aiCounter, aiFindDeal, rentOf, netWorth, COMP_MULT };
+  // ============================================================
+  //  ONLINE — o anfitrião roda a partida; cada convidado decide pelo próprio aparelho
+  // ============================================================
+  const myUid = () => (Core.Social && Core.Social.user && Core.Social.user.uid) || '';
+  /** este aparelho controla o jogador p? */
+  function isMe(p) { if (!p || !M) return false; return M.mode === 'guest' ? !!p.uid && p.uid === myUid() : !!p.human && !p.uid; }
+  const isRemote = p => !!(M && M.mode === 'host' && p && p.uid);
+  const myPlayer = () => M.players && M.players.find(isMe);
+  function notify(p, text) {
+    if (isRemote(p)) { M.notes.push({ id: ++M.noteSeq, seat: p.id, t: text }); if (M.notes.length > 6) M.notes.shift(); pubSchedule(); }
+    else if (p && p.human && !p.uid && M.mode !== 'guest') Core.toast(text, 2800);
+  }
+  /** anfitrião: pergunta algo ao convidado (aparece no aparelho dele); passa o prazo = resposta padrão */
+  function askRemote(p, kind, d, ms, def) {
+    const id = ++M.askSeq, tok = M.tok;
+    M.asks.push({ id, seat: p.id, kind, d: d || {}, until: Date.now() + ms });
+    pubNow();
+    return new Promise(res => {
+      const fin = v => {
+        if (!M || !M.waiters[id]) return;
+        const w = M.waiters[id]; delete M.waiters[id]; clearTimeout(w.t); clearInterval(w.iv);
+        M.asks = M.asks.filter(x => x.id !== id); pubSchedule(); res(v);
+      };
+      const w = { uid: p.uid, kind, fin };
+      w.t = setTimeout(() => fin(def), ms + 1500);
+      w.iv = setInterval(() => { if (!M || M.tok !== tok) { clearInterval(w.iv); clearTimeout(w.t); return; } if (M.P.online[p.uid] === false) fin(def); }, 2000);   // caiu: segue o jogo
+      M.waiters[id] = w;
+    });
+  }
+  function pubObj() {
+    return {
+      N: M.N, limit: M.limit, round: M.round, turn: M.turn, dice: M.dice, log: M.log.slice(-6),
+      players: M.players.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, face: p.face, color: p.color, human: p.human ? 1 : 0, uid: p.uid || '', cash: p.cash, debt: p.debt, pos: p.pos, jail: p.jail, jailCards: p.jailCards, bankrupt: p.bankrupt ? 1 : 0 })),
+      props: M.props.map(pr => [pr.owner, pr.h, pr.mort ? 1 : 0]),
+      asks: M.asks, card: M.cardEv || null, notes: M.notes, over: M.overPub || null
+    };
+  }
+  const pubSchedule = () => { if (M && M.mode === 'host') M.P.publish(pubObj); };
+  const pubNow = () => (M && M.mode === 'host' ? M.P.publishNow(pubObj()) : Promise.resolve());
+
+  async function hostStart({ uids, players, me }) {
+    M.mode = 'host'; M.tok = {}; const tok = M.tok; M.spectator = false;
+    const N = Math.min(6, Math.max(M.N, uids.length + 1));
+    const humans = [{ name: me.name, face: me.avatar, uid: '' }].concat(uids.map(u => ({ name: players[u].name, face: players[u].avatar, uid: u })));
+    initGame(N, humans);
+    buildUI(); renderState(); setCtl('wait');
+    if (!(await M.P.begin(pubObj()))) { M.P.leave(false); return; }
+    runGame(tok).catch(e => { if (!(e instanceof Abort)) console.error(e); });
+  }
+  /** anfitrião recebeu algo de um convidado */
+  function onAct(uid, a) {
+    if (!M || M.mode !== 'host' || !M.players) return;
+    const p = M.players.find(q => q.uid === uid); if (!p) return;
+    if (a.type === 'ans') { const w = M.waiters[a.a]; if (w && w.uid === uid) w.fin(a.v != null ? a.v : a.b); return; }
+    if (p.bankrupt) return;
+    // gerenciar, banco e negociar: só quando o jogo está esperando por ele (como no jogo local)
+    const open = M.asks.some(x => x.seat === p.id && (x.kind === 'turn' || x.kind === 'raise' || x.kind === 'buy'));
+    if (!open) { notify(p, 'Só dá para fazer isso na sua vez.'); return; }
+    if (a.type === 'trade') {
+      if (M.tradeBusy) { notify(p, 'Aguarde a proposta anterior.'); return; }
+      const q = M.players[a.b], parts = String(a.s || '').split('|');
+      if (!q || q.id === p.id || q.bankrupt || parts.length !== 4) return;
+      const ids = x => (x ? x.split('.').map(Number).filter(i => i >= 0 && i < 40 && isOwnable(T[i])) : []);
+      const G2 = Array.from(new Set(ids(parts[0]))), Tk = Array.from(new Set(ids(parts[1])));
+      const mc = Math.max(0, Math.round(+parts[2] || 0)), hc = Math.max(0, Math.round(+parts[3] || 0));
+      settleTrade(p, q, G2, mc, Tk, hc).catch(e => { if (!(e instanceof Abort)) console.error(e); });
+      return;
+    }
+    if (!op(p, a.type, a.b, a.c)) notify(p, 'Não foi possível fazer isso agora.');
+  }
+
+  // ----- convidado -----
+  function guestStart() {
+    M.mode = 'guest'; M.tok = {}; M.players = null; M.ui = null; M.asks = []; M.seenAsk = {}; M.seenNote = M.seenNote || 0; M.overShown = false; M.lastCard = 0;
+    M.box.innerHTML = ''; M.box.append(h('div', { class: 'muted center', style: { padding: '30px' } }, 'Conectando à partida…'));
+  }
+  function onPub(pub) {
+    if (!M || M.mode !== 'guest' || !pub || !pub.players) return;
+    M.N = pub.N; M.limit = pub.limit; M.round = pub.round; M.turn = pub.turn; M.dice = pub.dice || [0, 0]; M.log = pub.log || [];
+    M.players = M.players || [];
+    pub.players.forEach((q, i) => { M.players[i] = Object.assign(M.players[i] || {}, q, { human: !!q.human, bankrupt: !!q.bankrupt }); });
+    M.players.length = pub.players.length;
+    M.props = M.props && M.props.length === T.length ? M.props : T.map(() => ({ owner: -1, h: 0, mort: false }));
+    (pub.props || []).forEach((x, i) => { M.props[i].owner = x[0]; M.props[i].h = x[1]; M.props[i].mort = !!x[2]; });
+    M.asks = (pub.asks || []).map(a => Object.assign({ d: {} }, a, { d: a.d || {} }));
+    if (!M.ui) buildUI();
+    renderState(); renderLog(); guestCtl();
+    M.live.forEach(f => { try { f(); } catch (e) { /* ok */ } });
+    const me = myPlayer();
+    (pub.notes || []).forEach(n => { if (n.id > M.seenNote) { M.seenNote = n.id; if (me && n.seat === me.id) Core.toast(n.t, 3000); } });
+    if (pub.card && me && pub.card.seat === me.id && pub.card.id !== M.lastCard) { M.lastCard = pub.card.id; Core.snd('card'); Core.modal({ title: pub.card.title, body: h('div', { class: 'cardtxt' }, pub.card.tx), buttons: [{ text: 'OK', cls: 'primary', value: 1 }] }); }
+    // perguntas em janela (compra, leilão, prisão, construir, proposta)
+    const ids = new Set(M.asks.map(a => a.id));
+    if (M.dlg && !ids.has(M.dlg.id)) { const r = M.dlgRef; M.dlg = null; if (r.close) r.close(undefined); }
+    const next = me && M.asks.find(a => a.seat === me.id && a.kind !== 'turn' && a.kind !== 'raise' && !M.seenAsk[a.id]);
+    if (next && !M.dlg) guestDialog(next, me);
+    if (pub.over && !M.overShown) { M.overShown = true; guestOver(pub.over); }
+  }
+  function answer(a, v) { M.P.send(typeof v === 'number' ? { type: 'ans', a: a.id, b: v } : { type: 'ans', a: a.id, v: String(v) }); }
+  async function guestDialog(a, me) {
+    M.seenAsk[a.id] = 1; M.dlg = a; M.dlgRef = {};
+    let v;
+    try {
+      if (a.kind === 'buy') v = await buyDialog(me, a.d.i);
+      else if (a.kind === 'bid') v = await bidDialog(me, a.d.i, a.d.bid, a.d.leader);
+      else if (a.kind === 'jail') v = await jailDialog(me);
+      else if (a.kind === 'build') v = await buildDialog(me, a.d.i);
+      else if (a.kind === 'offer') v = (await offerDialog(M.players[a.d.f], a.d.verb, a.d.give, a.d.get, a.d.title)) ? 'yes' : 'no';
+    } finally { M.dlgRef = {}; }
+    const still = M.dlg === a; M.dlg = null;
+    if (still && v !== undefined) answer(a, v);
+    // havia outra pergunta na fila?
+    const me2 = myPlayer(), next = me2 && M.asks.find(x => x.seat === me2.id && x.kind !== 'turn' && x.kind !== 'raise' && !M.seenAsk[x.id]);
+    if (next) guestDialog(next, me2);
+  }
+  /** barra de controle do convidado: rolar / encerrar / gerenciar / negociar / banco, ou levantar dinheiro */
+  function guestCtl() {
+    const c = M.ui.ctl, me = myPlayer();
+    const turn = me && M.asks.find(a => a.seat === me.id && a.kind === 'turn');
+    const raise = me && M.asks.find(a => a.seat === me.id && a.kind === 'raise');
+    const key = (turn ? 't' + turn.id : '') + (raise ? 'r' + raise.id + ':' + me.cash : '') + (me && me.bankrupt ? 'x' : '');
+    if (M.ctlKey === key && c.childElementCount) return; M.ctlKey = key;
+    c.innerHTML = '';
+    if (turn) {
+      const roll = !!turn.d.roll;
+      c.append(h('button', { class: 'btn primary lg block', onclick: e => { e.currentTarget.disabled = true; answer(turn, roll ? 'roll' : 'end'); } }, roll ? (turn.d.dbl ? '🎲 Rolar de novo' : '🎲 Rolar dados') : '⏭ Encerrar turno'),
+        h('div', { class: 'row', style: { gap: '8px', width: '100%' } },
+          h('button', { class: 'btn grow', onclick: () => openManage(me) }, '🏗 Gerenciar'), h('button', { class: 'btn grow', onclick: () => openTrade(me) }, '🤝 Negociar'), h('button', { class: 'btn grow', onclick: () => openBank(me) }, '🏦 Banco')));
+    } else if (raise) {
+      const need = raise.d.need;
+      c.append(h('div', { class: 'small center', style: { padding: '4px 0' } }, `💸 Você precisa pagar ${fmt(need)} e tem ${fmt(me.cash)}. Venda construções, hipoteque ou peça empréstimo.`),
+        h('div', { class: 'row', style: { gap: '8px', width: '100%' } },
+          h('button', { class: 'btn grow', onclick: () => openManage(me) }, '🏗 Gerenciar'), h('button', { class: 'btn grow', onclick: () => openBank(me) }, '🏦 Banco')),
+        h('div', { class: 'row', style: { gap: '8px', width: '100%' } },
+          h('button', { class: 'btn danger grow', onclick: async () => { const ok = await Core.modal({ title: 'Declarar falência?', body: 'Você sai da partida e seus bens vão ao credor.', buttons: [{ text: 'Cancelar', cls: 'ghost', value: false }, { text: 'Falir', cls: 'danger', value: true }] }); if (ok) answer(raise, 'b'); } }, 'Declarar falência'),
+          h('button', { class: 'btn primary grow' + (me.cash >= need ? '' : ' disabled'), onclick: () => { if (me.cash >= need) answer(raise, 'p'); else Core.toast(`Faltam ${fmt(need - me.cash)}.`); } }, `Pagar ${fmt(need)}`)));
+    } else {
+      const cur = M.players[M.turn];
+      c.append(h('div', { class: 'muted small center grow' }, me && me.bankrupt ? 'Você faliu — acompanhando a partida.' : cur ? `⏳ Vez de ${cur.emoji} ${cur.name}…` : '⏳'));
+    }
+  }
+  async function guestOver(o) {
+    const me = myPlayer(), youWon = me && o.win === me.id;
+    Core.snd(youWon ? 'win' : 'lose'); if (youWon) Core.addStat('metropoleWin');
+    const body = h('div', null, h('div', null, o.text), h('div', { style: { marginTop: '8px' } }, (o.rank || []).map((r, i) => h('div', { class: 'row sb small', style: { padding: '3px 0' } }, h('span', null, `${i + 1}º ${r.e} ${r.n}`), h('b', null, r.w == null ? 'faliu' : fmt(r.w))))));
+    await Core.modal({ title: youWon ? 'Você venceu! 🏆' : `${(o.rank && o.rank[0] && o.rank[0].n) || ''} venceu!`, body, buttons: [{ text: 'Sair da sala', cls: 'primary', value: 1 }], dismiss: false });
+    if (M) M.P.leave(false);
+  }
+
+  Core.register('metropole', { mount, unmount, joinRoom: inv => { if (M) M.P.join(inv); } });
+  window.MetropoleDebug = { render: () => renderState(), state: () => M, T, GT, worth, aiEval, aiCounter, aiFindDeal, rentOf, netWorth, COMP_MULT,
+    hookP: P => { M.P = P; }, hostStart: o => hostStart(o), guestStart: () => guestStart(), onPub: p => onPub(p), onAct: (u, a) => onAct(u, a), answer: (a, v) => answer(a, v), myPlayer: () => myPlayer() };
 })();

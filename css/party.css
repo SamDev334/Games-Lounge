@@ -2,7 +2,7 @@
 .pf, .ds { max-width: 640px; margin: 0 auto; padding: 8px 12px calc(28px + var(--safe-b)); display: flex; flex-direction: column; gap: 10px; }
 .pf-hero, .ds-hero { text-align: center; padding: 8px 0 2px; }
 .pf-logo, .ds-logo { font-family: var(--font-title); font-weight: 800; font-size: 30px; letter-spacing: .12em; color: var(--gold); text-shadow: 0 2px 18px rgba(233, 196, 106, .35); }
-.pf-head { display: flex; align-items: center; gap: 10px; }
+.pf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-cat { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--cc) 18%, transparent); border: 1px solid var(--cc); color: var(--cc); font-size: 15px; }
 .pf-cat span { font-size: 18px; }
 .pf-pts { text-align: center; line-height: 1; }
@@ -55,3 +55,26 @@
 .ds-sol { padding: 14px; border-radius: 14px; background: rgba(34, 197, 94, .08); border: 1px solid rgba(34, 197, 94, .4); line-height: 1.55; }
 
 .ds-sg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-weight: 400; } .ds-sg .btn { font-size: 12px; padding: 5px 9px; }
+
+/* ===== Perfil: modo com mediador ===== */
+.pf-medtag { flex-basis: 100%; order: 9; font-size: 13px; color: var(--muted); padding: 6px 10px; border-radius: 10px; background: rgba(255, 255, 255, .05); text-align: center; }
+.pf-medtag.me b { color: var(--gold); }
+.pf-medcard { background: linear-gradient(160deg, rgba(233, 196, 106, .14), var(--panel)); border: 1px solid rgba(233, 196, 106, .5); border-radius: 16px; padding: 12px; box-shadow: 0 8px 22px rgba(0, 0, 0, .3); }
+.pf-medhead { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 10px; text-align: center; }
+.pf-medhead small { color: var(--muted); font-size: 11px; letter-spacing: .06em; }
+.pf-medhead b { font-family: var(--font-title); font-size: 22px; color: var(--gold); }
+.pf-medlist { display: grid; gap: 4px; max-height: 300px; overflow-y: auto; padding-right: 2px; }
+.pf-medrow { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.35; padding: 5px 6px; border-radius: 8px; }
+.pf-medrow b { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: rgba(255, 255, 255, .1); }
+.pf-medrow.rd { opacity: .45; }
+.pf-medrow.rd b { background: rgba(110, 231, 183, .25); }
+.pf-medrow.ask { opacity: 1; background: rgba(233, 196, 106, .18); outline: 1px solid var(--gold); }
+.pf-medrow.ask b { background: var(--gold); color: #2a1d02; }
+.pf-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+.pf-num { aspect-ratio: 1.4; border-radius: 12px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25); color: var(--text, #fff); font-size: 17px; font-weight: 700; transition: transform .12s, background .2s, border-color .2s; }
+.pf-num:not(:disabled):hover { border-color: var(--gold); background: rgba(233, 196, 106, .16); }
+.pf-num:not(:disabled):active { transform: scale(.94); }
+.pf-num:disabled { opacity: .25; text-decoration: line-through; }
+.pf-readbox { display: flex; gap: 10px; align-items: center; padding: 12px; margin: 8px 0 4px; border-radius: 12px; background: rgba(233, 196, 106, .12); border: 1px solid rgba(233, 196, 106, .5); }
+.pf-readbox b { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: #2a1d02; }
+.pf-readbox p { font-size: 16px; line-height: 1.4; }
