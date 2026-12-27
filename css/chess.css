@@ -369,3 +369,22 @@
 .voicebox .vb { font-weight: 600; font-size: 13.5px; } .voicebox .vb.ok { color: #86efac; }
 .voicebox > .btn { align-self: flex-start; margin-top: 4px; }
 .vbar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .1); overflow: hidden; margin-top: 4px; } .vbar i { display: block; height: 100%; background: linear-gradient(90deg, #6c8cff, var(--gold)); transition: width .3s; }
+
+/* ===== Clássico Lichess: peças Cburnett originais (créditos em cburnett/CREDITOS.txt) ===== */
+[data-pieces=lichess] .pc svg, [data-set=lichess] .cbar .pc svg, [data-set=lichess] .pc-btn svg { display: none; }
+[data-pieces=lichess] .pc, [data-set=lichess] .cbar .cap .pc { background: center / 100% 100% no-repeat; }
+[data-set=lichess] .promo .pc-btn { background: rgba(255, 255, 255, .3) center / 88% no-repeat; }
+[data-set=lichess] .promo .pc-btn:hover { background-color: rgba(255, 255, 255, .5); }
+[data-set=lichess] .cbar .cap .pc.b { filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .6px #fff); }
+[data-pieces=lichess] .pc.w.t1, [data-set=lichess] .cbar .cap .pc.w.t1, [data-set=lichess] .promo .pc-btn.w.t1 { background-image: url(cburnett/wP.svg); }
+[data-pieces=lichess] .pc.w.t2, [data-set=lichess] .cbar .cap .pc.w.t2, [data-set=lichess] .promo .pc-btn.w.t2 { background-image: url(cburnett/wN.svg); }
+[data-pieces=lichess] .pc.w.t3, [data-set=lichess] .cbar .cap .pc.w.t3, [data-set=lichess] .promo .pc-btn.w.t3 { background-image: url(cburnett/wB.svg); }
+[data-pieces=lichess] .pc.w.t4, [data-set=lichess] .cbar .cap .pc.w.t4, [data-set=lichess] .promo .pc-btn.w.t4 { background-image: url(cburnett/wR.svg); }
+[data-pieces=lichess] .pc.w.t5, [data-set=lichess] .cbar .cap .pc.w.t5, [data-set=lichess] .promo .pc-btn.w.t5 { background-image: url(cburnett/wQ.svg); }
+[data-pieces=lichess] .pc.w.t6, [data-set=lichess] .cbar .cap .pc.w.t6, [data-set=lichess] .promo .pc-btn.w.t6 { background-image: url(cburnett/wK.svg); }
+[data-pieces=lichess] .pc.b.t1, [data-set=lichess] .cbar .cap .pc.b.t1, [data-set=lichess] .promo .pc-btn.b.t1 { background-image: url(cburnett/bP.svg); }
+[data-pieces=lichess] .pc.b.t2, [data-set=lichess] .cbar .cap .pc.b.t2, [data-set=lichess] .promo .pc-btn.b.t2 { background-image: url(cburnett/bN.svg); }
+[data-pieces=lichess] .pc.b.t3, [data-set=lichess] .cbar .cap .pc.b.t3, [data-set=lichess] .promo .pc-btn.b.t3 { background-image: url(cburnett/bB.svg); }
+[data-pieces=lichess] .pc.b.t4, [data-set=lichess] .cbar .cap .pc.b.t4, [data-set=lichess] .promo .pc-btn.b.t4 { background-image: url(cburnett/bR.svg); }
+[data-pieces=lichess] .pc.b.t5, [data-set=lichess] .cbar .cap .pc.b.t5, [data-set=lichess] .promo .pc-btn.b.t5 { background-image: url(cburnett/bQ.svg); }
+[data-pieces=lichess] .pc.b.t6, [data-set=lichess] .cbar .cap .pc.b.t6, [data-set=lichess] .promo .pc-btn.b.t6 { background-image: url(cburnett/bK.svg); }

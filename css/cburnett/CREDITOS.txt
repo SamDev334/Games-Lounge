@@ -1,0 +1,5 @@
+Peças "Cburnett", o conjunto padrão do Lichess.
+Autor: Colin M.L. Burnett (https://en.wikipedia.org/wiki/User:Cburnett)
+Licença: GPLv2 ou posterior (https://www.gnu.org/licenses/gpl-2.0.txt)
+Origem: https://github.com/lichess-org/lila/tree/master/public/piece/cburnett
+Arquivos sem alterações.
