@@ -1450,10 +1450,10 @@ B50|Defesa Siciliana: Variante Delayed Alapin, Gambito Basman-Palatnik|e4 c5 Nf3
 B50|Defesa Siciliana: Variante Delayed Alapin, com d6|e4 c5 Nf3 d6 c3
 B50|Defesa Siciliana: Sistema Kopec|e4 c5 Nf3 d6 Bd3
 B50|Defesa Siciliana: Gambito Kotov|e4 c5 Nf3 d6 g3 b5
-B50|Defesa Siciliana: Variantes Moderna|e4 c5 Nf3 d6
-B50|Defesa Siciliana: Variantes Moderna, Anti-Qxd4 Move Order|e4 c5 Nf3 d6 d4 Nf6
-B50|Defesa Siciliana: Variantes Moderna, Anti-Qxd4 Move Order Aceito|e4 c5 Nf3 d6 d4 Nf6 dxc5 Nxe4
-B50|Defesa Siciliana: Variantes Moderna, Tartakower|e4 c5 Nf3 d6 d4 cxd4 c3
+B50|Defesa Siciliana: Variantes Modernas|e4 c5 Nf3 d6
+B50|Defesa Siciliana: Variantes Modernas, Anti-Qxd4 Move Order|e4 c5 Nf3 d6 d4 Nf6
+B50|Defesa Siciliana: Variantes Modernas, Anti-Qxd4 Move Order Aceito|e4 c5 Nf3 d6 d4 Nf6 dxc5 Nxe4
+B50|Defesa Siciliana: Variantes Modernas, Tartakower|e4 c5 Nf3 d6 d4 cxd4 c3
 B50|Defesa Siciliana: Gambito da Ala, Variante Deferred|e4 c5 Nf3 d6 b4
 B51|Defesa Siciliana: Variante de Moscou|e4 c5 Nf3 d6 Bb5+
 B51|Defesa Siciliana: Variante de Moscou, Gambito Dorfman|e4 c5 Nf3 d6 Bb5+ Nc6 O-O Bd7 Qe2 g6 e5
@@ -1464,8 +1464,8 @@ B52|Defesa Siciliana: Variante de Moscou, Variante Sokolsky|e4 c5 Nf3 d6 Bb5+ Bd
 B53|Defesa Siciliana: Variante Chekhover|e4 c5 Nf3 d6 d4 cxd4 Qxd4
 B53|Defesa Siciliana: Variante Chekhover, Defesa Zaitsev|e4 c5 Nf3 d6 d4 cxd4 Qxd4 Nc6 Bb5 Qd7
 B54|Defesa Siciliana: Variante do Dragão, Accelerated Dragon|e4 c5 Nf3 d6 d4 cxd4 Nxd4 g6
-B54|Defesa Siciliana: Variantes Moderna, Gambito Ginsberg|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Bc4
-B54|Defesa Siciliana: Variantes Moderna, Linha Principal|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6
+B54|Defesa Siciliana: Variantes Modernas, Gambito Ginsberg|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Bc4
+B54|Defesa Siciliana: Variantes Modernas, Linha Principal|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6
 B54|Defesa Siciliana: Variante Prins|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 f3
 B55|Defesa Siciliana: Variante Prins, Ataque Venice|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 f3 e5 Bb5+
 B56|Defesa Siciliana: Variante Clássica|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6

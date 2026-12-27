@@ -453,3 +453,32 @@
 /* peças capturadas com a cor certa em qualquer conjunto */
 .cbar .cap .pc svg { stroke-width: 4; } .cbar .cap .pc.w svg { fill: #f4efe3; stroke: #3a3630; } .cbar .cap .pc.b svg { fill: #1a1a20; stroke: #a9adba; }
 .cbar .cap .pc.w svg .d { stroke: #3a3630; } .cbar .cap .pc.b svg .d { stroke: #a9adba; }
+
+/* ===== Setas e círculos desenhados pelo jogador ===== */
+.bd-draws { position: absolute; inset: 0; pointer-events: none; z-index: 7; } .bd-draws svg { width: 100%; height: 100%; display: block; }
+.board.drawing .bd-inner { cursor: crosshair; }
+.drawbar { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 640px; padding: 7px 10px; border-radius: 14px; background: rgba(255, 160, 0, .12); }
+.drawbar.hide { display: none; } .drawbar .btn { flex: none; }
+.dcol { width: 26px; height: 26px; flex: none; padding: 0; border: 2px solid transparent; border-radius: 50%; background-clip: padding-box; } .dcol.on { box-shadow: 0 0 0 2px #fff; }
+.ct.on { background: rgba(255, 160, 0, .22); }
+@media (min-width: 900px) { .drawbar { max-width: none; width: min(100%, calc(100vh - 300px)); } }
+@media (max-width: 480px) { .drawbar { flex-wrap: wrap; } .drawbar .grow { flex: 0 0 100%; font-size: 12.5px; text-align: center; } .drawbar .btn { flex: 1; } .ct small { font-size: 9.5px; } }
+
+/* ===== Comentário de cada lance, mesa de análise e sons ===== */
+.livebar { display: flex; align-items: center; gap: 11px; width: 100%; max-width: 640px; min-height: 58px; padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, .05); text-align: left; }
+.livebar.hide, .mode-review .livebar, .mode-tut .livebar { display: none; }
+.livebar.pop { animation: lbpop .3s cubic-bezier(.2, .9, .3, 1.2); } @keyframes lbpop { from { opacity: .2; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.lb-ic { flex: none; width: 30px; font-size: 22px; line-height: 1; text-align: center; } .lb-ic .rvi { width: 30px; height: 30px; }
+.lb-t { display: flex; gap: 8px; align-items: baseline; font-size: 14.5px; } .lb-t i { font-style: normal; font-weight: 700; font-size: 13px; }
+.lb-d { display: flex; flex-wrap: wrap; gap: 1px 12px; font-size: 13px; color: #d5dcf0; }
+.lb-o { margin-top: 2px; font-size: 12.5px; color: var(--muted); } .lb-o small, .rv-op small { margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: rgba(213, 164, 125, .22); color: #e2b996; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; } .lb-o.new { color: #f0cfae; }
+.moves .mv { display: flex; align-items: center; gap: 6px; } .moves .mv .rvi { width: 14px; height: 14px; }
+.rv-op { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: 13.5px; } .rv-op.hide { display: none; } .rv-op span { margin-left: 6px; color: var(--muted); font-size: 12px; }
+.rv-tw.hide { display: none; } .rv-tb { position: relative; max-height: 330px; overflow: auto; font-size: 13px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; border-radius: 8px; }
+.rv-tb .tr { display: grid; grid-template-columns: 74px 36px 46px minmax(0, 1fr); gap: 4px; align-items: center; width: 100%; padding: 6px; border: 0; background: none; color: var(--text); text-align: left; font-size: 13px; } .rv-tb button.tr { cursor: pointer; }
+.rv-tb .tr:nth-child(odd) { background: rgba(255, 255, 255, .03); } .rv-tb button.tr:hover { background: rgba(255, 255, 255, .09); } .rv-tb .tr.cur { background: rgba(233, 196, 106, .16); box-shadow: inset 3px 0 0 var(--gold); }
+.rv-tb .th { position: sticky; top: 0; z-index: 1; background: #1a2036 !important; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.rv-tb .rvi { width: 19px; height: 19px; } .rv-tb .ev { font-variant-numeric: tabular-nums; font-weight: 600; } .rv-tb .ds > * { display: block; font-size: 12.5px; line-height: 1.35; color: #cfd6ea; } .rv-tb .ds em { font-style: normal; color: #e2b996; }
+.snd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .snd { padding: 10px 8px; border: 2px solid transparent; border-radius: 12px; background: rgba(0, 0, 0, .22); text-align: center; } .snd b { display: block; font-size: 13.5px; } .snd small { color: var(--muted); font-size: 11px; } .snd.active { border-color: var(--gold); background: rgba(233, 196, 106, .12); }
+@media (min-width: 900px) { .livebar { max-width: none; min-height: 92px; border: 1px solid rgba(255, 255, 255, .07); } }
+@media (prefers-reduced-motion: reduce) { .livebar.pop { animation: none; } }

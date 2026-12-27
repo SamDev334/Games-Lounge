@@ -1,0 +1,5 @@
+Sons dos conjuntos Piano, Arcade (nes), Efeitos (sfx) e Futurista (futuristic)
+Autor: Enigmahack (https://github.com/Enigmahack)
+Licença: GNU AGPL versão 3 ou posterior (https://www.gnu.org/licenses/agpl-3.0.html)
+Origem: https://github.com/lichess-org/lila/tree/master/public/sound
+Arquivos sem alterações. Os conjuntos "Clássico" e "Madeira suave" são sintetizados em js/core.js.

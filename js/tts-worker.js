@@ -9,7 +9,7 @@
    · Nada do que o jogador fala sai do aparelho: a síntese é 100% local.
    Mensagens:
      {type:'load', voiceId}            -> {type:'progress'|'ready'|'error', voiceId, ...}
-     {type:'speak', id, voiceId, text} -> {type:'audio', id, pcm(Float32Array), rate} | {type:'error', id, msg}
+     {type:'speak', id, voiceId, text, opt} -> {type:'audio', id, pcm(Float32Array), rate} | {type:'error', id, msg}
      {type:'stored'}                   -> {type:'stored', list:[voiceId...]}
    ============================================================ */
 const ORT_URL = 'https://esm.sh/onnxruntime-web@1.18.0/wasm';
@@ -21,8 +21,11 @@ const VOICES = {
   'pt_BR-faber-medium': 'pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx',
   'pt_BR-jeff-medium': 'pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx',
   'pt_BR-cadu-medium': 'pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx',
-  'pt_BR-edresson-low': 'pt/pt_BR/edresson/low/pt_BR-edresson-low.onnx'
+  'pt_BR-edresson-low': 'pt/pt_BR/edresson/low/pt_BR-edresson-low.onnx',
+  // voz feminina da comunidade (licença MIT)
+  'pt_BR-helena-medium': 'https://huggingface.co/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/6788f423a3b8af669f19b7155b5070df3d35c00e/pt_BR-helena-medium.onnx'
 };
+const urlOf = id => (/^https:/.test(VOICES[id]) ? '' : HF) + VOICES[id];
 const CACHE = 'piper-voices-v1';
 
 let ortP = null, phonP = null, phonOut = null;
@@ -58,12 +61,12 @@ async function cached(url, onProg) {
   try { await c.put(url, new Response(blob, { headers: { 'Content-Type': 'application/octet-stream' } })); } catch (e) { /* sem espaço: segue sem guardar */ }
   return new Response(blob);
 }
-async function isStored(id) { try { const c = await caches.open(CACHE); return !!(await c.match(HF + VOICES[id])); } catch (e) { return false; } }
+async function isStored(id) { try { const c = await caches.open(CACHE); return !!(await c.match(urlOf(id))); } catch (e) { return false; } }
 function load(id) {
   if (!VOICES[id]) return Promise.reject(new Error('voz desconhecida'));
   if (!sessions.has(id)) {
     const p = (async () => {
-      const url = HF + VOICES[id];
+      const url = urlOf(id);
       const phon = getPhon();                                   // em paralelo com o download do modelo
       const cfg = await (await cached(url + '.json')).json();
       const model = await (await cached(url, (got, total) => postMessage({ type: 'progress', voiceId: id, loaded: got, total }))).arrayBuffer();
@@ -77,7 +80,9 @@ function load(id) {
   }
   return sessions.get(id);
 }
-async function synth(id, text) {
+/** o: len (ritmo; maior = mais devagar), ns (variação do timbre), nw (variação do ritmo) */
+async function synth(id, text, o) {
+  o = o || {};
   const { session, cfg, ort } = await load(id);
   const phon = await getPhon();
   phonOut = null;
@@ -87,7 +92,7 @@ async function synth(id, text) {
   const feeds = {
     input: new ort.Tensor('int64', BigInt64Array.from(ids, x => BigInt(x)), [1, ids.length]),
     input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
-    scales: new ort.Tensor('float32', Float32Array.from([cfg.inference.noise_scale, cfg.inference.length_scale, cfg.inference.noise_w]), [3])
+    scales: new ort.Tensor('float32', Float32Array.from([o.ns || cfg.inference.noise_scale, cfg.inference.length_scale * (o.len || 1), o.nw || cfg.inference.noise_w]), [3])
   };
   if (cfg.speaker_id_map && Object.keys(cfg.speaker_id_map).length) feeds.sid = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
   const out = await session.run(feeds);
@@ -98,7 +103,7 @@ onmessage = async e => {
   try {
     if (d.type === 'load') { await load(d.voiceId); postMessage({ type: 'ready', voiceId: d.voiceId }); }
     else if (d.type === 'speak') {
-      const r = await synth(d.voiceId, d.text);
+      const r = await synth(d.voiceId, d.text, d.opt);
       postMessage({ type: 'audio', id: d.id, pcm: r.pcm, rate: r.rate }, [r.pcm.buffer]);
     } else if (d.type === 'stored') {
       const list = [];

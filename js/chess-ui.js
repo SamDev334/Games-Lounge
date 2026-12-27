@@ -82,6 +82,7 @@
   };
 
   // ---------------- tabuleiro ----------------
+  const DRAW = { orange: '#ffa000', red: '#f0412f', green: '#6fbf2f', blue: '#3aa8f0' };
   class BoardView {
     constructor(cb) {
       this.cb = cb || {};
@@ -93,7 +94,8 @@
       this.arrows = h('div', { class: 'bd-arrows' });
       this.files = h('div', { class: 'bd-files' }); this.ranks = h('div', { class: 'bd-ranks' });
       this.badges = h('div', { class: 'bd-badges' });
-      this.inner.append(this.grid, this.arrows, this.layer, this.badges);
+      this.draws = h('div', { class: 'bd-draws' }); this.drawList = []; this.drawMode = null;
+      this.inner.append(this.grid, this.arrows, this.layer, this.draws, this.badges);
       this.el.append(this.files, this.ranks, this.inner);
       this.buildSquares();
       this.bindPointer();
@@ -121,6 +123,7 @@
       if (this.marks) this.setMarks(this.marks);
       if (this.arrowList) this.setArrows(this.arrowList);
       if (this.badge) this.setBadge(this.badge);
+      this.paintDraws();
     }
     place(el, sq) { const [c, r] = this.colRow(sq); el.style.left = c * 12.5 + '%'; el.style.top = r * 12.5 + '%'; }
     create(sq, p) {
@@ -130,6 +133,7 @@
     removeEl(el, fade) { if (fade) { el.classList.add(fade === 'eaten' ? 'eaten' : 'gone'); setTimeout(() => el.remove(), fade === 'eaten' ? 170 : 220); } else el.remove(); }
     setPosition(b, move, animate) {
       const els = this.els, dr = this.dropped; this.dropped = null;
+      if (this.drawList.length || this.drawing) { for (let q = 0; q < 128; q++) { if (q & 0x88) { q += 7; continue; } const e = els.get(q); if ((e ? +e.dataset.p : 0) !== b[q]) { this.clearDraws(); break; } } }   // a posição mudou: as setas valiam para a anterior
       if (dr && move && move.from === dr.from && move.to === dr.to && els.get(move.from) === dr.el) {
         // lance feito ARRASTANDO: a peça já está na casa; a capturada "é engolida" na hora
         const cap = els.get(move.to); if (cap && cap !== dr.el) { this.removeEl(cap, 'eaten'); els.delete(move.to); }
@@ -180,6 +184,42 @@
       }
       this.arrows.innerHTML = s + '</svg>';
     }
+    // ---- setas e círculos desenhados pelo jogador (só nesta tela: nada é calculado nem enviado ao adversário) ----
+    clearDraws() { this.drawing = null; if (this.drawList.length || this.draws.innerHTML) { this.drawList = []; this.paintDraws(); } if (this.cb.onDraw) this.cb.onDraw(); }
+    addDraw(d) {
+      const i = this.drawList.findIndex(x => x.from === d.from && x.to === d.to), old = this.drawList[i];
+      if (old) this.drawList.splice(i, 1);
+      if (!old || old.color !== d.color) this.drawList.push(d);      // repetir o mesmo desenho apaga
+      this.paintDraws(); if (this.cb.onDraw) this.cb.onDraw();
+    }
+    paintDraws() {
+      const list = this.drawing && this.drawing.to >= 0 ? this.drawList.concat([this.drawing]) : this.drawList;
+      if (!list.length) { this.draws.innerHTML = ''; return; }
+      const P = q => { const [c, r] = this.colRow(q); return [c + .5, r + .5]; };
+      this.draws.innerHTML = '<svg viewBox="0 0 8 8">' + list.map(d => {
+        const [x1, y1] = P(d.from), [x2, y2] = P(d.to), dx = x2 - x1, dy = y2 - y1;
+        if (d.from === d.to) return `<circle cx="${x1}" cy="${y1}" r=".45" fill="none" stroke="${d.color}" stroke-width=".07" opacity=".9"/>`;
+        // salto de cavalo: seta em "L"; o resto, em linha reta
+        const kn = Math.abs(dx * dy) === 2, mx = kn && Math.abs(dy) > Math.abs(dx) ? x1 : x2, my = kn ? (mx === x1 ? y2 : y1) : 0;
+        const sx = kn ? mx : x1, sy = kn ? my : y1, ln = Math.hypot(x2 - sx, y2 - sy), ux = (x2 - sx) / ln, uy = (y2 - sy) / ln;
+        const s1x = kn ? mx - x1 : dx, s1y = kn ? my - y1 : dy, l1 = Math.hypot(s1x, s1y), ax = x1 + s1x / l1 * .34, ay = y1 + s1y / l1 * .34, bx = x2 - ux * .36, by = y2 - uy * .36;
+        return `<g opacity=".8" fill="${d.color}"><path d="M${ax} ${ay}${kn ? `L${mx} ${my}` : ''}L${bx} ${by}" fill="none" stroke="${d.color}" stroke-width=".21"/><polygon points="${x2},${y2} ${bx - uy * .26},${by + ux * .26} ${bx + uy * .26},${by - ux * .26}"/></g>`;
+      }).join('') + '</svg>';
+    }
+    startDraw(e, sq) {
+      const auto = !this.drawMode, color = this.drawMode || (e.shiftKey ? DRAW.green : e.ctrlKey ? DRAW.red : e.altKey ? DRAW.blue : '');
+      this.drawing = { from: sq, to: sq, id: e.pointerId, pick: color, auto, color: color || DRAW.red };
+      try { this.inner.setPointerCapture(e.pointerId); } catch (er) { /* ok */ }
+      this.paintDraws();
+    }
+    moveDraw(e) {
+      const d = this.drawing, to = this.sqFromEvent(e); if (to === d.to) return;
+      d.to = to; d.color = d.pick || (to === d.from ? DRAW.red : DRAW.orange); this.paintDraws();
+    }
+    endDraw(e) {
+      const d = this.drawing; this.drawing = null;
+      if (e.type === 'pointerup' && d.to >= 0) this.addDraw({ from: d.from, to: d.to, color: d.color }); else this.paintDraws();
+    }
     /** selo no canto da casa (análise de partida). b = {sq, html} ou null */
     setBadge(b) {
       this.badge = b; this.badges.innerHTML = ''; if (!b) return;
@@ -201,14 +241,18 @@
       const inner = this.inner;
       const lift = d => { if (d.lifted) return; const el = this.els.get(d.sq); if (!el) return; d.lifted = true; el.classList.add('lift'); };
       inner.addEventListener('pointerdown', e => {
+        const sq = this.sqFromEvent(e); if (sq < 0 || this.drawing) return;
+        if (e.button === 2 || (this.drawMode && e.button === 0)) { e.preventDefault(); if (!this.down) this.startDraw(e, sq); return; }
         if (e.button > 0) return;
-        const sq = this.sqFromEvent(e); if (sq < 0) return;
+        this.clearDraws();                                          // clique normal limpa os desenhos
         const kind = this.cb.onDown ? this.cb.onDown(sq) : null;
         const d = this.down = { sq, x: e.clientX, y: e.clientY, drag: false, canDrag: kind === 'drag', id: e.pointerId, lifted: false };
         // só "levanta" se o jogador SEGURAR a peça (toque rápido continua sendo seleção)
         if (d.canDrag) d.hold = setTimeout(() => { if (this.down === d) lift(d); }, 170);
       });
+      inner.addEventListener('contextmenu', e => e.preventDefault());
       inner.addEventListener('pointermove', e => {
+        if (this.drawing && e.pointerId === this.drawing.id) { this.moveDraw(e); return; }
         const d = this.down; if (!d || !d.canDrag) return;
         const el = this.els.get(d.sq); if (!el) return;
         if (!d.drag && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) {
@@ -222,6 +266,7 @@
         }
       });
       const up = e => {
+        if (this.drawing && e.pointerId === this.drawing.id) { this.endDraw(e); return; }
         const d = this.down; if (!d) return; this.down = null; clearTimeout(d.hold);
         if (d.overEl) d.overEl.classList.remove('hover');
         const el = this.els.get(d.sq);
@@ -290,11 +335,11 @@
     S = {
       root, mode: 'play', tab: 'play', tc: saved.tc != null ? saved.tc : '0', clock: null, clkEls: {}, reportedT: null, game: new E.Game(), level: saved.level != null ? saved.level : 3, humanColor: 0, colorPref: saved.color || 'w',
       sel: null, targets: new Map(), over: false, thinking: false, token: 0, last: null, hint: null,
-      style: Object.assign({ theme: 'walnut', pieces: 'classic', coords: true, legal: true, anim: true }, saved.style),
+      style: Object.assign({ theme: 'walnut', pieces: 'classic', coords: true, legal: true, anim: true, live: true, grade: true }, saved.style),
       tut: { op: null, step: 0, practice: false, side: 'w', fails: 0, correct: 0, tries: 0, auto: false, done: false },
       started: false, coach: false, coachLog: [], coachGen: 0, persona: saved.persona || 'scooby', voiceOn: saved.voice !== false, rvVoice: saved.rvoice != null ? saved.rvoice : saved.voice !== false, saidOpen: new Set()
     };
-    S.board = new BoardView({ onDown: onDown, onTap: onTap, onDrop: onDrop });
+    S.board = new BoardView({ onDown: onDown, onTap: onTap, onDrop: onDrop, onDraw: () => S && S.drawBar && renderDraw() });
     applyStyle();
 
     S.topBar = h('div', { class: 'cbar top' }); S.botBar = h('div', { class: 'cbar bottom' });
@@ -309,12 +354,12 @@
     root.append(
       Core.topbar('XADREZ'),
       h('div', { class: 'chess-wrap' },
-        h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status, S.tools, S.stage = h('div', { class: 'coach-stage hide' })),
+        h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status, S.liveBar = h('div', { class: 'livebar hide' }), S.drawBar = h('div', { class: 'drawbar hide' }), S.tools, S.stage = h('div', { class: 'coach-stage hide' })),
         S.side = h('div', { class: 'chess-side' }, S.tabs, S.panel)));
 
     S.rv = window.ChessReviewUI.create({
       S: () => S, askPromotion, captured: capturedHtml, setMode, renderPanel: () => renderPanel(), syncTools: () => renderTools(), save: saveChess,
-      avatar: () => CC().AV[S.persona], coachName: () => persona().name, stopVoice: () => CC().Voice.stop(),
+      avatar: () => CC().AV[S.persona], coachName: () => persona().name, voiceBox: () => { setTimeout(() => S && renderVoiceBox()); return (S.voiceBox = h('div', { class: 'voicebox' })); }, stopVoice: () => CC().Voice.stop(),
       speak: t => { const V = CC().Voice; V.on = true; V.speak(t, persona(), {}); },
       current: () => (S.game.history.length > 1 ? gameInfo() : null), games: () => Core.store.get('chess.games', [])
     });
@@ -324,7 +369,7 @@
     // em telas largas o balão do treinador fica no topo da coluna lateral (sempre visível)
     S.placeStage = () => { if (!S) return; const wide = window.innerWidth >= 900, main = root.querySelector('.chess-main'); if (wide && S.stage.parentNode !== S.side) S.side.prepend(S.stage); else if (!wide && S.stage.parentNode !== main) main.append(S.stage); };
     S.placeStage();
-    S.onResize = () => { if (S) { syncTabs(); S.placeStage(); } }; window.addEventListener('resize', S.onResize);
+    S.onResize = () => { if (S) { syncTabs(); S.placeStage(); } }; window.addEventListener('resize', S.onResize); window.addEventListener('resize', renderLive);
     renderPanel();
     S.clockIv = setInterval(clockTick, 100);
     if (window.ChessCoaches) S.unVoice = window.ChessCoaches.Voice.on(() => S && renderVoiceBox());
@@ -334,9 +379,9 @@
 
   function unmount() {
     if (S) {
-      window.removeEventListener('resize', S.onResize);
+      window.removeEventListener('resize', S.onResize); window.removeEventListener('resize', renderLive);
       S.token++; AI.cancel(); Coach.cancel(); clearInterval(S.autoTimer); clearInterval(S.clockIv); clearInterval(S.typeIv); window.ChessCoaches && window.ChessCoaches.Voice.stop();
-      S.rv.destroy();
+      S.rv.destroy(); if (S.liveEng) S.liveEng.quit();
       if (S.unSet) S.unSet();
       if (S.unSocial) S.unSocial();
       if (S.unVoice) S.unVoice();
@@ -350,6 +395,21 @@
     const act = S.tabs.querySelector('button.active'), ind = S.tabs.querySelector('.ind');
     if (act && ind) { ind.style.width = act.offsetWidth + 'px'; ind.style.transform = `translateX(${act.offsetLeft}px)`; }
   }
+  // ---------- setas de análise do jogador ----------
+  function toggleDraw(on) {
+    const b = S.board; if (on === undefined) on = !b.drawMode;
+    b.drawMode = on ? (S.drawColor = S.drawColor || DRAW.orange) : null; b.el.classList.toggle('drawing', on);
+    if (on && S.sel != null && S.mode !== 'review' && S.mode !== 'tutorial') deselect();
+    renderDraw(); renderTools();
+  }
+  function renderDraw() {
+    const bar = S.drawBar, b = S.board; bar.classList.toggle('hide', !b.drawMode); if (!b.drawMode) return;
+    bar.innerHTML = '';
+    bar.append(h('span', { class: 'grow small' }, 'Arraste para fazer uma seta, toque para circular'),
+      ...Object.values(DRAW).map(c => h('button', { class: 'dcol' + (S.drawColor === c ? ' on' : ''), title: 'Cor', style: { background: c }, onclick: () => { S.drawColor = b.drawMode = c; renderDraw(); } })),
+      h('button', { class: 'btn sm' + (b.drawList.length ? '' : ' disabled'), onclick: () => b.clearDraws() }, 'Limpar'), h('button', { class: 'btn sm primary', onclick: () => toggleDraw(false) }, 'Pronto'));
+  }
+  const drawTool = tb => tb('✏️', 'Setas', () => toggleDraw(), S.board.drawMode ? 'on' : '');
   function setMode(k) {
     // "Estilos" é só um painel: não muda o modo de jogo (o jogo continua jogável)
     if (k === 'style') { S.tab = 'style'; syncTabs(); renderPanel(); return; }
@@ -360,7 +420,7 @@
     if (S.mode === k) { if (S.tab !== tab) { S.tab = tab; syncTabs(); renderPanel(); S.stage.classList.toggle('hide', !S.coach); if (S.coach && !S.greeted) coachGreet(); } return; }
     S.token++; AI.cancel(); S.thinking = false; clearInterval(S.autoTimer); S.tut.auto = false;
     if (S.mode === 'review') S.rv.leave();
-    S.mode = k; S.tab = tab;
+    S.mode = k; S.tab = tab; toggleDraw(false); S.board.clearDraws();
     S.stage.classList.toggle('hide', !S.coach);
     if (S.coach && !S.greeted) setTimeout(() => S && coachGreet(), 150);
     syncTabs();
@@ -407,7 +467,8 @@
     const now = Date.now(), dt = now - c.last; c.last = now;
     if (clockCounting()) {
       const col = S.game.pos.turn;
-      c.t[col] = Math.max(0, c.t[col] - dt);
+      const t0 = c.t[col]; c.t[col] = Math.max(0, t0 - dt);
+      if (col === S.humanColor && t0 >= 10000 && c.t[col] < 10000 && c.tc.base > 20) Core.snd('lowtime');   // aviso dos 10 segundos
       if (c.t[col] === 0) onFlag(col);
     }
     updateClockUI();
@@ -462,7 +523,7 @@
     S.over = false; S.sel = null; S.targets = new Map(); S.last = null; S.hint = null;
     S.coachLog = []; S.coachGen++; Coach.cancel(); S.saidOpen = new Set(); S.coachWait = null;
     if (S.coach) setTimeout(() => S && S.coach && coachGreet(), 200);
-    S.clock = makeClock(parseTc(S.tc));
+    S.clock = makeClock(parseTc(S.tc)); if (!initial && !fromGame) Core.snd('start');
     const hl = S.game.history[S.game.history.length - 1];
     if (hl) S.last = [hl.from, hl.to];
     S.board.setFlipped(S.humanColor === 1);
@@ -600,7 +661,7 @@
       h('div', { class: 'small muted' }, `Baixe uma vez (~${K.PIPER[P.voice.piper].mb} MB) e ela fica guardada neste navegador. Até lá, uso a voz do aparelho.`),
       h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn sm primary', onclick: () => V.download(P) }, `⬇️ Baixar voz ${nm}`), test));
     else if (st === 'female') box.append(h('div', { class: 'vb' }, '🎙️ Voz natural do seu aparelho'),
-      h('div', { class: 'small muted' }, 'O Piper ainda não tem voz feminina em português. No Edge/Windows (vozes "Natural") e no Android (Google) a voz soa bem humana.'), test);
+      h('div', { class: 'small muted' }, 'Este treinador usa a voz do seu aparelho. No Edge/Windows (vozes "Natural") e no Android (Google) a voz soa bem humana.'), test);
     else box.append(h('div', { class: 'small muted' }, 'Este navegador não suporta a voz natural; usando a voz do aparelho.'), test);
     if (V.loadErr) box.append(h('div', { class: 'small bad', style: { marginTop: '4px' } }, 'Não foi possível baixar a voz: ' + V.loadErr));
   }
@@ -859,15 +920,75 @@
     S.status.classList.toggle('mine', !S.over && !S.thinking && t && pos.turn === S.humanColor && (S.mode === 'play' || !!S.online));
     S.status.classList.toggle('empty', !t);
   }
+  // ---------- comentário de cada lance durante a partida ----------
+  /** mantém uma nota por lance: o que ele fez, a abertura e (só contra a IA) a classificação do Stockfish */
+  function syncNotes() {
+    const RV = window.ChessReview, hs = S.game.history; let N = S.notes;
+    if (!N || N.game !== S.game) N = S.notes = { game: S.game, list: [], lines: [] };
+    while (N.list.length && (N.list.length > hs.length || N.list[N.list.length - 1].m !== hs[N.list.length - 1].m)) N.list.pop();
+    N.lines.length = Math.min(N.lines.length, N.list.length + 1);
+    if (N.list.length < hs.length) {
+      const pos = new E.Game(S.game.startFen).pos, std = S.game.startFen === E.START, sans = hs.map(x => x.san), k0 = N.list.length; hs.slice(0, k0).forEach(x => pos.make(x.m));
+      for (let i = k0; i < hs.length; i++) {
+        const op = std ? RV.opening(sans.slice(0, i + 1)) : { n: 0, name: '' }, old = i ? N.list[i - 1].op.name : '';
+        N.list.push({ m: hs[i].m, san: hs[i].san, color: hs[i].color, items: RV.describe(pos, hs[i].m, { prev: hs[i - 1], facts: !!S.online }), op, fresh: !!op.name && op.name !== old, book: op.n > i });
+        pos.make(hs[i].m);
+      }
+    }
+    renderLive(); gradeLoop();
+  }
+  const canGrade = () => S && S.mode === 'play' && !S.online && !S.coach && S.style.live && S.style.grade;   // nunca em partidas online
+  async function gradeLoop() {
+    if (S.grading || !canGrade() || S.noEng || !S.notes.list.length) return;
+    const s = S, RV = window.ChessReview; s.grading = true;
+    try {
+      if (!s.liveEng) { const e = await RV.newEngine().catch(() => null); if (S !== s) { if (e) e.quit(); return; } if (!e) { s.noEng = true; return; } s.liveEng = e; }
+      for (;;) {
+        if (S !== s || !canGrade()) return;
+        const N = s.notes, i = N.lines.length; if (i > N.list.length || !N.list.length) return;
+        const g = new E.Game(N.game.startFen); N.list.slice(0, i).forEach(x => g.play(x.m));
+        const st = g.status(), dead = st.over && ['mate', 'stalemate', 'material'].includes(st.kind), last = N.list[i - 1];
+        const L = dead ? [] : await s.liveEng.go(N.game.startFen, N.list.slice(0, i).map(x => RV.uciOf(x.m)), 90000);
+        if (S !== s) return;
+        if (s.notes !== N || N.lines.length !== i || (i && N.list[i - 1] !== last)) continue;   // desfez ou recomeçou enquanto calculava
+        N.lines.push(L);
+        if (i) {
+          const mate = dead && st.kind === 'mate', x = N.list[i - 1], pr = N.list[i - 2]; g.undo();
+          const j = RV.judge(g.pos, x.m, { lines: N.lines[i - 1], after: mate ? { mate: 1 } : L[0] ? RV.neg(L[0].s) : { cp: 0 }, reply: L[0] ? L[0].pv[0] : '', mate, prev: g.history[i - 2], isBook: x.book, prevLoss: pr ? pr.loss : 0 });
+          x.cls = j.c.cls; x.loss = j.c.loss; paintMoves(); if (i === N.list.length) renderLive();
+        }
+      }
+    } catch (e) { console.warn('Nota dos lances indisponível:', e.message); s.noEng = true; if (s.liveEng) { s.liveEng.quit(); s.liveEng = null; } } finally { s.grading = false; }
+  }
+  function renderLive() {
+    const bar = S.liveBar; if (!bar) return;
+    const wide = innerWidth >= 900, ref = wide ? S.tabs : S.status; if (bar.previousSibling !== ref) ref.after(bar);   // no computador fica ao lado do tabuleiro, sempre à vista
+    const N = S.notes, x = N && N.list[N.list.length - 1], on = !!x && S.style.live && (S.mode === 'play' || !!S.online), RV = window.ChessReview;
+    bar.classList.toggle('hide', !on); if (S.mode !== 'review') S.board.setBadge(null); if (!on) return;
+    const cls = x.cls && canGrade() ? x.cls : null, C = RV.CLASSES, mine = x.color === S.humanColor;
+    if (bar.note !== x) { bar.note = x; bar.classList.remove('pop'); void bar.offsetWidth; bar.classList.add('pop'); }
+    bar.innerHTML = '';
+    bar.append(h('span', { class: 'lb-ic', html: cls ? window.ChessReviewUI.icon(cls) : '' }, cls ? null : x.items[0].ic),
+      h('div', { class: 'grow' }, h('div', { class: 'lb-t' }, h('b', null, `${mine ? 'Você' : S.online ? S.online.oppName : S.coach ? persona().name : 'IA'}: ${x.san}`), cls ? h('i', { style: { color: C[cls].color } }, C[cls].name) : null),
+        h('div', { class: 'lb-d' }, x.items.slice(0, 3).map(q => h('span', null, `${q.ic} ${q.t}`))),
+        x.op.name ? h('div', { class: 'lb-o' + (x.fresh ? ' new' : '') }, h('small', null, RV.opParts(x.op.name)[0]), RV.opParts(x.op.name)[1]) : null));
+    if (cls && ['brilliant', 'great', 'mistake', 'miss', 'blunder'].includes(cls)) S.board.setBadge({ sq: (x.m >> 7) & 127, html: window.ChessReviewUI.icon(cls) });
+  }
+  function paintMoves() {                                          // selos na lista de lances
+    if (!S.movesEl || !S.notes) return; const RV = window.ChessReview;
+    Core.$$('.mv[data-i]', S.movesEl).forEach(e => { const x = S.notes.list[+e.dataset.i], k = x && x.cls && canGrade() ? x.cls : ''; if (e.dataset.c === k) return; e.dataset.c = k; const o = e.querySelector('.ic'); if (o) o.remove(); if (k) { e.prepend(h('span', { class: 'ic', html: window.ChessReviewUI.icon(k) })); e.title = RV.CLASSES[k].name; } });
+  }
+
   function updateMoves() {
+    syncNotes();
     if (!S.movesEl) return;
     S.movesEl.innerHTML = '';
     const hs = S.game.history;
     for (let i = 0; i < hs.length; i += 2) {
-      S.movesEl.append(h('span', { class: 'mn' }, (i / 2 + 1) + '.'), h('span', { class: 'mv' + (i === hs.length - 1 ? ' cur' : '') }, hs[i].san),
-        hs[i + 1] ? h('span', { class: 'mv' + (i + 1 === hs.length - 1 ? ' cur' : '') }, hs[i + 1].san) : h('span'));
+      S.movesEl.append(h('span', { class: 'mn' }, (i / 2 + 1) + '.'), h('span', { class: 'mv' + (i === hs.length - 1 ? ' cur' : ''), 'data-i': i }, hs[i].san),
+        hs[i + 1] ? h('span', { class: 'mv' + (i + 1 === hs.length - 1 ? ' cur' : ''), 'data-i': i + 1 }, hs[i + 1].san) : h('span'));
     }
-    S.movesEl.scrollTop = S.movesEl.scrollHeight;
+    paintMoves(); S.movesEl.scrollTop = S.movesEl.scrollHeight;
   }
 
   // ---------- painéis ----------
@@ -877,16 +998,19 @@
     S.topBar.classList.toggle('hide', S.mode === 'tutorial'); S.botBar.classList.toggle('hide', S.mode === 'tutorial');
     renderTools();
     if (S.mode === 'play' || S.mode === 'online') { updateBars(); updateMoves(); } else if (S.mode === 'review') updateBars();
+    if (S.mode === 'review' || S.mode === 'tutorial') renderLive();
     updateStatus();
   }
   function renderTools() {
     const t = S.tools; if (!t) return;
     t.innerHTML = '';
-    if (S.mode === 'review') { t.classList.remove('hide'); S.rv.tools(t); return; }
-    const show = S.mode === 'play' && !S.online;
-    t.classList.toggle('hide', !show); if (!show) return;
     const tb = (ic, lab, fn, cls) => h('button', { class: 'ct ' + (cls || ''), title: lab, onclick: fn }, h('span', { class: 'ci' }, ic), h('small', null, lab));
-    t.append(tb('＋', 'Nova', () => newGame()), tb('↶', 'Voltar', undo), tb('💡', 'Dica', hint), tb('⇅', 'Girar', () => { S.board.setFlipped(!S.board.flipped); updateBars(); }),
+    if (S.mode === 'review') { t.classList.remove('hide'); S.rv.tools(t); if (S.rv.X.R) t.append(drawTool(tb)); return; }
+    const flip = () => tb('⇅', 'Girar', () => { S.board.setFlipped(!S.board.flipped); updateBars(); });
+    const show = S.mode === 'play' || !!S.online;
+    t.classList.toggle('hide', !show); if (!show) return;
+    if (S.online) { t.append(drawTool(tb), flip()); return; }      // online: só desenho e girar, sem ajuda do motor
+    t.append(tb('＋', 'Nova', () => newGame()), tb('↶', 'Voltar', undo), tb('💡', 'Dica', hint), drawTool(tb), flip(),
       tb('🤝', 'Empate', offerDraw), tb('🔍', 'Análise', () => reviewCurrent()), tb('📋', 'PGN', copyPGN), tb('🏳', 'Desistir', resign, 'danger'));
   }
   function saveChess() { Core.store.set('chess', { level: S.level, color: S.colorPref, style: S.style, tc: S.tc, persona: S.persona, voice: S.voiceOn, rvoice: S.rvVoice }); }
@@ -997,6 +1121,16 @@
     }
     b.append(inner); return b;
   }
+  function soundPanel() {
+    const cfg = Core.settings, grid = h('div', { class: 'snd-grid' });
+    const test = async () => { await Core.loadSounds(); Core.snd('move'); setTimeout(() => Core.snd('capture'), 420); setTimeout(() => Core.snd('check'), 900); };
+    const draw = () => grid.replaceChildren(...Core.SOUND_PACKS.map(([k, n, d]) => h('button', { class: 'snd' + ((cfg.sounds || 'classic') === k ? ' active' : ''), onclick: () => { cfg.sounds = k; Core.saveSettings(); draw(); test(); } }, h('b', null, n), h('small', null, d))));
+    draw();
+    const T = [['move', 'Lance'], ['capture', 'Captura'], ['check', 'Xeque'], ['castle', 'Roque'], ['promote', 'Promoção'], ['start', 'Início'], ['lowtime', 'Pouco tempo'], ['win', 'Vitória'], ['lose', 'Derrota'], ['draw', 'Empate']];
+    return h('div', { class: 'panel' }, h('h3', null, 'Sons'), cfg.sound ? null : h('div', { class: 'small bad', style: { marginBottom: '8px' } }, 'O som está desligado. Ligue no 🔇 do topo.'), grid,
+      h('label', { class: 'row', style: { margin: '14px 0 10px' } }, h('span', null, 'Volume'), h('input', { type: 'range', min: 0, max: 100, value: Math.round((cfg.volume == null ? 1 : cfg.volume) * 100), oninput: e => { cfg.volume = e.target.value / 100; }, onchange: () => { Core.saveSettings(); Core.snd('capture'); } })),
+      h('div', { class: 'small muted', style: { marginBottom: '6px' } }, 'Ouvir cada som:'), h('div', { class: 'rv-btns' }, T.map(([k, n]) => h('button', { class: 'btn sm', onclick: async () => { await Core.loadSounds(); Core.snd(k); } }, n))));
+  }
   function panelStyle() {
     const apply = () => { applyStyle(); saveChess(); };
     const themeGrid = h('div', { class: 'style-grid' }, THEMES.map(([k, n]) => {
@@ -1020,7 +1154,10 @@
       h('div', { class: 'panel' }, h('h3', null, 'Opções'),
         tog('Coordenadas (a–h, 1–8)', 'coords'),
         tog('Mostrar lances legais', 'legal', () => S.board.setMarks && refreshMarks()),
-        tog('Animar movimento das peças', 'anim')));
+        tog('Animar movimento das peças', 'anim'),
+        tog('Comentar cada lance (abertura, captura, ataque, defesa)', 'live', () => syncNotes()),
+        tog('Nota do Stockfish em cada lance (só contra a IA)', 'grade', () => { syncNotes(); paintMoves(); })),
+      soundPanel());
   }
 
   // ---------- tutorial ----------
@@ -1337,7 +1474,7 @@
       on(room.child('moves'), 'child_removed', () => { if (!S.over) resync(); });
       on(room.child('status'), 'value', s => {
         if (s.val() === 'playing' && !O.live) {
-          O.live = true; Core.snd('turn');
+          O.live = true; Core.snd('start');
           if (O.role === 'host') Core.toast(O.oppName + ' entrou! Boa partida.');
           updateBars(); updateStatus(); updateOnlineStatus();
         }

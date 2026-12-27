@@ -1,6 +1,6 @@
 /* ============================================================
    Treinadores de xadrez com personalidade, avatar e voz própria.
-   · PERSONAS: Scooby (golden retriever, voz grossa), Professora Clara,
+   · PERSONAS: Scooby (golden retriever, voz felina: macia e calma), Professora Clara,
      Mestre Viktor, Bit (robô) e Vovó Dita
    · OPENINGS: aberturas e gambitos reconhecidos pelos lances (SAN)
    · compose(): transforma a análise do lance (ChessCoach.review) em fala
@@ -46,8 +46,8 @@
   // ---------------- personalidades ----------------
   const PERSONAS = [
     {
-      id: 'scooby', name: 'Scooby', title: 'Golden retriever treinador', color: '#e7aa4c', voice: { piper: 'faber', play: .9, fx: 'deep', pitch: .82, rate: .95, pref: 'male' }, bark: true,
-      desc: 'Brincalhão, fareja bons lances e comemora com latidos.',
+      id: 'scooby', name: 'Scooby', title: 'Golden retriever treinador', color: '#e7aa4c', voice: { piper: 'helena', play: .94, fx: 'velvet', len: 1.15, ns: .5, nw: .6, gap: 170, calm: true, pitch: .92, rate: .9, pref: 'female' },
+      desc: 'Brincalhão no texto, com voz macia e calma. Fareja bons lances.',
       hi: ['Au au! Eu sou o Scooby, seu treinador de quatro patas. Vamos farejar bons lances juntos, {nome}?', 'Oi, {nome}! Scooby na área. Prometo não roer as peças. Bora jogar?', 'Au! Tô abanando o rabo aqui. Mostra o que você sabe, {nome}!'],
       grade: {
         best: ['Au au au! Lance perfeito, {nome}!', 'Que faro! Esse é exatamente o lance que eu teria farejado.', 'Uau! Mereceu um biscoito: melhor lance!'],
@@ -261,12 +261,18 @@
       .replace(/\b([a-h][1-8])([+#])/g, (_, to, ck) => `${to}${ck === '#' ? ', xeque-mate' : ', xeque'}`);
   }
 
+  /** a voz calma do Scooby não late: os latidos ficam só no texto da tela */
+  function noBark(t) {
+    return t.replace(/,\s*(?:au+|woof)(?:\s+au+)*\s*(?=[!.…?])/gi, '').replace(/(^|[^\p{L}])(?:au+|woof)(?:\s+(?:au+|woof))*(?!\p{L})\s*[!.…,]*/giu, '$1').replace(/\s+/g, ' ').trim();
+  }
+
   // ---------------- voz ----------------
   /** vozes neurais do Piper (código aberto) em português do Brasil */
   const PIPER = {
     faber: { id: 'pt_BR-faber-medium', name: 'Faber', mb: 63 },
     jeff: { id: 'pt_BR-jeff-medium', name: 'Jeff', mb: 63 },
     cadu: { id: 'pt_BR-cadu-medium', name: 'Cadu', mb: 63 },
+    helena: { id: 'pt_BR-helena-medium', name: 'Helena', mb: 63 },
     edresson: { id: 'pt_BR-edresson-low', name: 'Edresson', mb: 63 }
   };
   const Voice = {
@@ -283,7 +289,7 @@
     worker() {
       if (this.w || this.wFailed) return this.w;
       try {
-        this.w = new Worker('js/tts-worker.js', { type: 'module' });
+        this.w = new Worker('js/tts-worker.js?v=20261227f', { type: 'module' });
         this.w.onmessage = e => this.onMsg(e.data);
         this.w.onerror = () => { this.wFailed = true; this.w = null; this.emit(); };
       } catch (e) { this.wFailed = true; }
@@ -313,7 +319,7 @@
     },
     progress(P) { const k = P.voice.piper; return k ? (this.loading[PIPER[k].id] || 0) : 0; },
     download(P) { const k = P.voice.piper; if (!k) return; const id = PIPER[k].id; this.loading[id] = 0; this.loadErr = ''; this.emit(); this.post({ type: 'load', voiceId: id }); },
-    synth(voiceId, text) { const t = (root.performance || Date).now(); return new Promise(res => { const id = ++this.nid; this.pending.set(id, d => { d.ms = (root.performance || Date).now() - t; res(d); }); this.post({ type: 'speak', id, voiceId, text }); }); },
+    synth(voiceId, text, opt) { const t = (root.performance || Date).now(); return new Promise(res => { const id = ++this.nid; this.pending.set(id, d => { d.ms = (root.performance || Date).now() - t; res(d); }); this.post({ type: 'speak', id, voiceId, text, opt }); }); },
     // ---- voz do aparelho (reserva): prefere as vozes "naturais"/neurais do sistema ----
     pickVoice(pref) {
       const pt = this.voices.filter(v => /^pt/i.test(v.lang));
@@ -345,6 +351,11 @@
         const ls = ac.createBiquadFilter(); ls.type = 'lowshelf'; ls.frequency.value = fx === 'deep' ? 240 : 180; ls.gain.value = fx === 'deep' ? 6 : 3;
         const hs = ac.createBiquadFilter(); hs.type = 'highshelf'; hs.frequency.value = 5000; hs.gain.value = fx === 'deep' ? -4 : -2;
         node.connect(ls); ls.connect(hs); node = hs;
+      } else if (fx === 'velvet') {
+        // aveludada e próxima: um pouco mais de corpo, menos brilho e volume bem uniforme
+        const f = (type, freq, gain, q) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = freq; b.gain.value = gain; if (q) b.Q.value = q; node.connect(b); node = b; };
+        f('lowshelf', 230, 2.5); f('peaking', 3300, -.8, .9); f('highshelf', 7000, -2);
+        const c = ac.createDynamicsCompressor(); c.threshold.value = -26; c.ratio.value = 2.5; c.knee.value = 18; c.attack.value = .008; c.release.value = .18; node.connect(c); node = c;
       } else if (fx === 'robot') {
         // leve modulação em anel: soa como robô simpático, mas continua inteligível
         const dry = ac.createGain(); dry.gain.value = .75;
@@ -372,8 +383,8 @@
     slow() { const r = this.rtf.slice(-4); return r.length >= 3 && r.reduce((a, b) => a + b, 0) / r.length > 1.7; },
     async piperSpeak(text, P, hooks, tok) {
       const ac = this.ctx(); const id = PIPER[P.voice.piper].id;
-      const parts = this.split(text);
-      let started = false, next = this.synth(id, parts[0]);
+      const parts = this.split(text), opt = { len: P.voice.len, ns: P.voice.ns, nw: P.voice.nw };
+      let started = false, next = this.synth(id, parts[0], opt);
       for (let i = 0; i < parts.length; i++) {
         let d;
         if (!started) {
@@ -382,7 +393,7 @@
           if (d.type === 'timeout') { if (tok === this.tok) { this.tok++; this.browserSpeak(text, P, hooks); } return; }
         } else d = await next;
         if (tok !== this.tok) return;
-        if (i + 1 < parts.length) next = this.synth(id, parts[i + 1]);      // gera a próxima frase enquanto toca esta
+        if (i + 1 < parts.length) next = this.synth(id, parts[i + 1], opt);      // gera a próxima frase enquanto toca esta
         if (!d || d.type !== 'audio') { if (!started) { this.browserSpeak(text, P, hooks); return; } break; }
         let buf; try { buf = ac.createBuffer(1, d.pcm.length, d.rate); buf.copyToChannel(d.pcm, 0); } catch (e) { break; }
         if (tok !== this.tok) return;
@@ -394,6 +405,7 @@
           if (!started) { started = true; hooks.start && hooks.start(); }
         });
         if (tok !== this.tok) return;
+        if (P.voice.gap && i + 1 < parts.length) { await new Promise(r => setTimeout(r, P.voice.gap)); if (tok !== this.tok) return; }   // respiro entre as frases
       }
       hooks.end && hooks.end();
     },
@@ -401,7 +413,8 @@
       hooks = hooks || {};
       this.stop();
       if (!this.on || !text) { hooks.end && hooks.end(); return; }
-      const clean = sanToSpeech(String(text)).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim();
+      const clean = (P.voice.calm ? noBark : x => x)(sanToSpeech(String(text))).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim();
+      if (!clean) { hooks.end && hooks.end(); return; }
       const tok = this.tok;
       if (this.status(P) === 'ready' && !this.slow() && this.ctx()) this.piperSpeak(clean, P, hooks, tok).catch(() => this.browserSpeak(clean, P, hooks));
       else this.browserSpeak(clean, P, hooks);
@@ -415,7 +428,7 @@
   };
   if (typeof window !== 'undefined') Voice.init();
 
-  const api = { PERSONAS, AV, OPENINGS, openingInfo, compose, myMove, phaseOf, Voice, PIPER, sanToSpeech, byId: id => PERSONAS.find(p => p.id === id) || PERSONAS[0], fill };
+  const api = { PERSONAS, AV, OPENINGS, openingInfo, compose, myMove, phaseOf, Voice, PIPER, sanToSpeech, noBark, byId: id => PERSONAS.find(p => p.id === id) || PERSONAS[0], fill };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ChessCoaches = api;
 })(typeof window !== 'undefined' ? window : globalThis);

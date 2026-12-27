@@ -309,6 +309,58 @@
     return { san, head: `${san} é o melhor lance.`, text: (p.bestS.mate > 0 ? `Leva a xeque-mate em ${p.bestS.mate}. ` : '') + why.map(s => cap(s) + (/[.!?]$/.test(s) ? '' : '.')).join(' ') };
   }
 
+  // ---------- o que o lance fez ----------
+  /** pos = posição ANTES do lance. o: {prev (lance anterior do histórico), facts (só fatos visíveis, sem apontar ameaças: usado online)}
+      -> [{ic, t}] do mais importante ao menos importante */
+  function describe(pos, m, o) {
+    const CO = node ? require('./chess-coach.js') : root.ChessCoach; o = o || {};
+    const was = pos.inCheck(), f = CO.features(E, pos, m), G = CO.GEN, at = q => E.sqName(q), to = at(f.to), out = [], add = (ic, t) => out.push({ ic, t });
+    const fem = f.t === 4 || f.t === 5;
+    let kinds = 0, direct = false, openFile = false;
+    pos.make(m);
+    if (f.check) { const k = pos.kp[pos.turn]; kinds = CO.attackers(pos.b, k, pos.turn ^ 1).length; direct = CO.attacksFrom(pos.b, f.to).includes(k); }
+    if (f.t === 4) { openFile = true; for (let r = 0; r < 8; r++) if ((pos.b[r * 16 + (f.to & 7)] & 7) === 1) openFile = false; }
+    pos.unmake();
+    if (f.mate) add('👑', 'Xeque-mate!');
+    if (f.castle) add('🏰', ((m >> 17) & 7) === 3 ? 'Roque pequeno: rei protegido e torre em jogo' : 'Roque grande: rei protegido e torre no centro');
+    if (f.capType) {
+      const re = o.prev && o.prev.cap && o.prev.to === f.to;
+      add('⚔️', f.ep ? `Captura o peão en passant em ${to}` : `${re ? 'Recaptura' : 'Captura'} ${G[f.capType]} em ${to}` + (f.t === 5 && f.capType === 5 ? ' e força a troca de damas' : f.t !== f.capType ? ` com ${G[f.t]}` : ''));
+    }
+    if (f.promo) add('👑', `Promove o peão a ${CO.NAME[f.promo]}`);
+    if (f.check && !f.mate) add('⚡', kinds > 1 ? 'Xeque duplo!' : !direct && !f.castle ? 'Xeque descoberto!' : 'Dá xeque');
+    if (was) add('🛡️', f.t === 6 ? 'Defesa: o rei foge do xeque' : f.capType ? 'Defesa: elimina a peça que dava xeque' : `Defesa: bloqueia o xeque com ${G[f.t]}`);
+    if (!o.facts && !f.mate) {
+      if (f.fork) { const h = f.hits.filter(x => x.t === 6 || CO.VAL[x.t] > CO.VAL[f.t] || !x.def).slice(0, 2); add('🍴', `Garfo: ataca ${h.map(x => G[x.t] + ' em ' + at(x.sq)).join(' e ')}`); }
+      if (f.pin && f.pin.bt > 3 && f.pin.pt !== 1) add('📌', `Crava ${G[f.pin.pt]} em ${at(f.pin.pinned)} diante d${G[f.pin.bt]}`);
+      if (f.threats.length && !f.fork) add('🎯', `Ataque: mira ${G[f.threats[0].t]} em ${at(f.threats[0].sq)}`);
+      if (f.fixed.length && !was) add('🛡️', `Defesa: protege ${G[f.fixed[0].t]} em ${at(f.fixed[0].sq)}`);
+      if (f.escaped && !was && !f.capType) add('↩️', `Tira ${G[f.t]} do ataque`);
+      if (f.passed && !f.promo) add('🚀', 'Avança um peão passado');
+    }
+    if (f.develops && !f.capType) add('♞', `Desenvolve ${G[f.t]} em ${to}`);
+    if (f.centerPawn) add('📍', 'Ocupa o centro com o peão');
+    if (f.t === 4 && openFile && !f.capType) add('🛣️', `Leva a torre à coluna aberta (${to[0]})`);
+    if (!out.length) add(f.t === 1 ? '♟️' : '➡️', f.t === 1 ? `Avança o peão até ${to}` : `Leva ${G[f.t]} para ${to}`);
+    return out;
+  }
+  /** tipo da linha pelo nome: Abertura, Defesa, Gambito, Ataque ou Sistema */
+  const kindOf = n => (/Contragambito/.test(n) ? 'Contragambito' : /Gambito/.test(n) ? 'Gambito' : (/^(Defesa|Ataque|Sistema)/.exec(n) || ['Abertura'])[0]);
+
+  /** [tipo, nome sem repetir o tipo]: 'Defesa Siciliana' -> ['Defesa', 'Siciliana'] */
+  const opParts = n => { const k = kindOf(n); return [k, n.startsWith(k + ' ') ? n.slice(k.length + 1) : n]; };
+
+  /** confere um FEN; devolve o FEN completo ou lança Error */
+  function checkFen(t) {
+    const p = String(t || '').trim().split(/\s+/), rows = (p[0] || '').split('/'), bad = x => { throw new Error('FEN inválido: ' + x + '.'); };
+    if (rows.length !== 8 || rows.some(r => !/^[pnbrqkPNBRQK1-8]+$/.test(r) || r.replace(/\d/g, d => '.'.repeat(+d)).length !== 8)) bad('o tabuleiro precisa ter 8 fileiras de 8 casas');
+    if ((p[0].match(/K/g) || []).length !== 1 || (p[0].match(/k/g) || []).length !== 1) bad('é preciso ter um rei de cada cor');
+    if (/[pP]/.test(rows[0] + rows[7])) bad('há peão na primeira ou na última fileira');
+    const fen = [p[0], /^[wb]$/.test(p[1]) ? p[1] : 'w', /^(-|[KQkq]+)$/.test(p[2] || '') ? p[2] : '-', /^[a-h][36]$/.test(p[3] || '') ? p[3] : '-', +p[4] || 0, +p[5] || 1].join(' ');
+    const g = new E.Game(fen); if (g.pos.attacked(g.pos.kp[g.pos.turn ^ 1], g.pos.turn)) bad('quem não tem a vez está em xeque');
+    return fen;
+  }
+
   // ---------- PGN ----------
   /** -> {fen, moves, tags} ; lança Error com mensagem em português */
   function parsePGN(txt) {
@@ -328,6 +380,6 @@
     return { fen: tags.FEN || START, moves: g.history.map(x => x.m), tags };
   }
 
-  const api = { CLASSES, ep, num, neg, fmt, uciOf, fromUci, Engine, newEngine, homeEngine, opening, see, sacrifice, classify, judge, accuracy, rating, analyze, explain, explainBest, parsePGN };
+  const api = { CLASSES, ep, num, neg, fmt, uciOf, fromUci, Engine, newEngine, homeEngine, opening, see, sacrifice, classify, judge, accuracy, rating, analyze, explain, explainBest, describe, kindOf, opParts, checkFen, parsePGN };
   if (node) module.exports = api; else root.ChessReview = api;
 })(typeof window !== 'undefined' ? window : globalThis);
