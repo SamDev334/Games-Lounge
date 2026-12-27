@@ -5,7 +5,7 @@
   'use strict';
   const Core = {};
   window.Core = Core;
-  Core.VERSION = '3.0 · 27/12/2026';
+  Core.VERSION = '3.1 · 27/12/2026';
 
   Core.$ = (s, r) => (r || document).querySelector(s);
   Core.$$ = (s, r) => Array.from((r || document).querySelectorAll(s));

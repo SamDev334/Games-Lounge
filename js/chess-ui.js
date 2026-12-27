@@ -26,7 +26,7 @@
     ['green', 'Verde Clube'], ['brown', 'Marrom Clássico'], ['slate', 'Ardósia'], ['purple', 'Lavanda'], ['coral', 'Coral'], ['sand', 'Deserto'],
     ['emerald', 'Esmeralda'], ['cherry', 'Cerejeira'], ['night', 'Noite Estrelada']
   ];
-  const PIECESETS = [['classic', 'Clássico'], ['flat', 'Moderno'], ['gold', 'Ouro & Prata'], ['gems', 'Gemas'], ['neon', 'Neon'], ['glyph', 'Tipográfico'],
+  const PIECESETS = [['lichess', 'Clássico Lichess'], ['classic', 'Clássico'], ['flat', 'Moderno'], ['gold', 'Ouro & Prata'], ['gems', 'Gemas'], ['neon', 'Neon'], ['glyph', 'Tipográfico'],
     ['wood', 'Madeira Entalhada'], ['marble', 'Mármore'], ['bronze', 'Bronze & Prata'], ['ice', 'Cristal de Gelo'], ['ruby', 'Rubi & Ônix'], ['pastel', 'Pastel'], ['outline', 'Contorno']];
 
   // ---------------- cliente da IA (Web Worker com plano B) ----------------
@@ -122,7 +122,7 @@
     }
     place(el, sq) { const [c, r] = this.colRow(sq); el.style.left = c * 12.5 + '%'; el.style.top = r * 12.5 + '%'; }
     create(sq, p) {
-      const el = h('div', { class: 'pc ' + ((p >> 3) ? 'b' : 'w'), 'data-p': p, 'data-g': GLYPH[p & 7] + '︎', html: pieceSvg(p & 7) });
+      const el = h('div', { class: 'pc t' + (p & 7) + ((p >> 3) ? ' b' : ' w'), 'data-p': p, 'data-g': GLYPH[p & 7] + '︎', html: pieceSvg(p & 7) });
       this.place(el, sq); this.layer.append(el); this.els.set(sq, el); return el;
     }
     removeEl(el, fade) { if (fade) { el.classList.add(fade === 'eaten' ? 'eaten' : 'gone'); setTimeout(() => el.remove(), fade === 'eaten' ? 170 : 220); } else el.remove(); }
@@ -274,6 +274,9 @@
     return game.parseSAN(Core.pick(cands));
   }
 
+  /** aplica o estilo ao tabuleiro e às peças fora dele (capturadas e promoção) */
+  function applyStyle() { S.board.setStyle(S.style.theme, S.style.pieces, S.style.coords); S.root.dataset.set = S.style.pieces; }
+
   function mount(root) {
     const saved = Core.store.get('chess', {});
     S = {
@@ -284,7 +287,7 @@
       started: false, coach: false, coachLog: [], coachGen: 0, persona: saved.persona || 'scooby', voiceOn: saved.voice !== false, saidOpen: new Set()
     };
     S.board = new BoardView({ onDown: onDown, onTap: onTap, onDrop: onDrop });
-    S.board.setStyle(S.style.theme, S.style.pieces, S.style.coords);
+    applyStyle();
 
     S.topBar = h('div', { class: 'cbar top' }); S.botBar = h('div', { class: 'cbar bottom' });
     S.status = h('div', { class: 'cstatus' });
@@ -509,7 +512,7 @@
       const box = h('div', { class: 'promo' },
         h('div', { class: 'promo-t' }, 'Promover para:'),
         h('div', { class: 'promo-row' }, [5, 4, 3, 2].map(t =>
-          h('button', { class: 'pc-btn ' + (color ? 'b' : 'w'), html: pieceSvg(t), onclick: () => { box.remove(); res(t); } }))));
+          h('button', { class: 'pc-btn t' + t + (color ? ' b' : ' w'), html: pieceSvg(t), onclick: () => { box.remove(); res(t); } }))));
       S.holder.append(h('div', { class: 'promo-back' }, box));
       const back = S.holder.lastChild;
       box.addEventListener('click', e => e.stopPropagation());
@@ -773,7 +776,7 @@
     const hist = S.game.history.filter(x => x.color === color && x.cap);
     const order = { 5: 0, 4: 1, 3: 2, 2: 3, 1: 4 };
     const caps = hist.map(x => x.cap).sort((a, b) => order[a & 7] - order[b & 7]);
-    return caps.map(p => `<span class="mini pc ${(p >> 3) ? 'b' : 'w'}">${pieceSvg(p & 7)}</span>`).join('');
+    return caps.map(p => `<span class="mini pc t${p & 7} ${(p >> 3) ? 'b' : 'w'}">${pieceSvg(p & 7)}</span>`).join('');
   }
   function material(color) {
     let s = 0; const b = S.game.pos.b;
@@ -945,7 +948,7 @@
     if (pieces) {
       const layer = h('div', { class: 'bd-pieces' });
       [[2, 1, 6, 0], [5, 1, 2, 1], [1, 5, 5, 0], [4, 4, 4, 1]].forEach(([c, r, t, col]) => {
-        const e = h('div', { class: 'pc ' + (col ? 'b' : 'w'), 'data-g': GLYPH[t] + '︎', html: pieceSvg(t) });
+        const e = h('div', { class: 'pc t' + t + (col ? ' b' : ' w'), 'data-g': GLYPH[t] + '︎', html: pieceSvg(t) });
         e.style.left = c * 12.5 + '%'; e.style.top = r * 12.5 + '%'; layer.append(e);
       });
       inner.append(layer);
@@ -953,7 +956,7 @@
     b.append(inner); return b;
   }
   function panelStyle() {
-    const apply = () => { S.board.setStyle(S.style.theme, S.style.pieces, S.style.coords); saveChess(); };
+    const apply = () => { applyStyle(); saveChess(); };
     const themeGrid = h('div', { class: 'style-grid' }, THEMES.map(([k, n]) => {
       const b = h('button', { class: 'style-item' + (S.style.theme === k ? ' active' : ''), onclick: () => { S.style.theme = k; apply(); Core.$$('.style-item', themeGrid).forEach(x => x.classList.remove('active')); b.classList.add('active'); } },
         miniBoard(k, null), h('span', null, n));
