@@ -147,10 +147,10 @@
       else out.push(`captura ${GEN[f.capType]} em ${sq(E, f.to)} e deixa o material em vantagem ou igual`);
     }
     if (f.fork) { const tg = f.hits.filter(x => x.t === 6 || VAL[x.t] > VAL[f.t] || !x.def).slice(0, 2); out.push(`faz um garfo, atacando ao mesmo tempo ${tg.map(x => GEN[x.t] + ' em ' + sq(E, x.sq)).join(' e ')}`); }
-    if (f.pin) out.push(`crava ${GEN[f.pin.pt]} em ${sq(E, f.pin.pinned)}: se ele sair, ${GEN[f.pin.bt]} em ${sq(E, f.pin.behind)} fica exposto`);
+    if (f.pin) out.push(`crava ${GEN[f.pin.pt]} em ${sq(E, f.pin.pinned)}: se ele sair, ${GEN[f.pin.bt]} em ${sq(E, f.pin.behind)} fica expost${f.pin.bt === 4 || f.pin.bt === 5 ? 'a' : 'o'}`);
     if (f.check) out.push('dá xeque e obriga o adversário a responder, ganhando tempo');
     if (f.castle) out.push('faz o roque: coloca o rei em segurança e ativa a torre');
-    if (f.escaped) out.push(`tira ${GEN[f.t]} de um ataque (ela estava ameaçada)`);
+    if (f.escaped) out.push(`tira ${GEN[f.t]} de um ataque`);
     if (f.fixed.length) out.push(`protege ${GEN[f.fixed[0].t]} em ${sq(E, f.fixed[0].sq)}, que estava ameaçad${f.fixed[0].t === 5 || f.fixed[0].t === 4 ? 'a' : 'o'}`);
     if (f.threats.length && !f.capType) out.push(`cria uma ameaça: passa a atacar ${GEN[f.threats[0].t]} em ${sq(E, f.threats[0].sq)}`);
     if (f.develops) out.push(`desenvolve ${GEN[f.t]}, levando-${f.t === 4 ? 'a' : 'o'} para uma casa mais ativa`);

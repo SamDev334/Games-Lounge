@@ -92,7 +92,8 @@
       this.layer = h('div', { class: 'bd-pieces' });
       this.arrows = h('div', { class: 'bd-arrows' });
       this.files = h('div', { class: 'bd-files' }); this.ranks = h('div', { class: 'bd-ranks' });
-      this.inner.append(this.grid, this.arrows, this.layer);
+      this.badges = h('div', { class: 'bd-badges' });
+      this.inner.append(this.grid, this.arrows, this.layer, this.badges);
       this.el.append(this.files, this.ranks, this.inner);
       this.buildSquares();
       this.bindPointer();
@@ -119,6 +120,7 @@
       this.els.forEach((el, sq) => this.place(el, sq));
       if (this.marks) this.setMarks(this.marks);
       if (this.arrowList) this.setArrows(this.arrowList);
+      if (this.badge) this.setBadge(this.badge);
     }
     place(el, sq) { const [c, r] = this.colRow(sq); el.style.left = c * 12.5 + '%'; el.style.top = r * 12.5 + '%'; }
     create(sq, p) {
@@ -177,6 +179,12 @@
         s += `<g class="${a.anim ? 'ar anim' : 'ar'}" fill="${a.color || '#4aa3ff'}" stroke="${a.color || '#4aa3ff'}" opacity=".85"><line pathLength="1" x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke-width=".16" stroke-linecap="round"/><polygon stroke="none" points="${hx},${hy} ${bx + px},${by + py} ${bx - px},${by - py}"/></g>`;
       }
       this.arrows.innerHTML = s + '</svg>';
+    }
+    /** selo no canto da casa (análise de partida). b = {sq, html} ou null */
+    setBadge(b) {
+      this.badge = b; this.badges.innerHTML = ''; if (!b) return;
+      const [c, r] = this.colRow(b.sq);
+      this.badges.append(h('div', { class: 'bdg', style: { left: (c + 1) * 12.5 + '%', top: r * 12.5 + '%' }, html: b.html }));
     }
     sqFromEvent(e) {
       const r = this.inner.getBoundingClientRect();
@@ -284,7 +292,7 @@
       sel: null, targets: new Map(), over: false, thinking: false, token: 0, last: null, hint: null,
       style: Object.assign({ theme: 'walnut', pieces: 'classic', coords: true, legal: true, anim: true }, saved.style),
       tut: { op: null, step: 0, practice: false, side: 'w', fails: 0, correct: 0, tries: 0, auto: false, done: false },
-      started: false, coach: false, coachLog: [], coachGen: 0, persona: saved.persona || 'scooby', voiceOn: saved.voice !== false, saidOpen: new Set()
+      started: false, coach: false, coachLog: [], coachGen: 0, persona: saved.persona || 'scooby', voiceOn: saved.voice !== false, rvVoice: saved.rvoice != null ? saved.rvoice : saved.voice !== false, saidOpen: new Set()
     };
     S.board = new BoardView({ onDown: onDown, onTap: onTap, onDrop: onDrop });
     applyStyle();
@@ -294,7 +302,7 @@
     S.holder = h('div', { class: 'board-holder' }, S.board.el);
     S.panel = h('div', { class: 'cside-body' });
     S.tabs = h('div', { class: 'seg full ctabs' }, h('i', { class: 'ind' }),
-      [['play', '♟', 'Jogar'], ['coach', '🧑‍🏫', 'Treinador'], ['tutorial', '🎓', 'Aberturas'], ['style', '🎨', 'Estilos'], ['online', '🌐', 'Online']].map(([k, ic, t]) =>
+      [['play', '♟', 'Jogar'], ['coach', '🧑‍🏫', 'Treinador'], ['review', '🔍', 'Análise'], ['tutorial', '🎓', 'Aberturas'], ['style', '🎨', 'Estilos'], ['online', '🌐', 'Online']].map(([k, ic, t]) =>
         h('button', { dataset: { k }, class: k === 'play' ? 'active' : '', onclick: () => setMode(k) }, h('span', { class: 'ti' }, ic), h('span', { class: 'tl' }, t))));
     S.tools = h('div', { class: 'ctools' });
 
@@ -304,6 +312,12 @@
         h('div', { class: 'chess-main' }, S.topBar, S.holder, S.botBar, S.status, S.tools, S.stage = h('div', { class: 'coach-stage hide' })),
         S.side = h('div', { class: 'chess-side' }, S.tabs, S.panel)));
 
+    S.rv = window.ChessReviewUI.create({
+      S: () => S, askPromotion, captured: capturedHtml, setMode, renderPanel: () => renderPanel(), syncTools: () => renderTools(), save: saveChess,
+      avatar: () => CC().AV[S.persona], coachName: () => persona().name, stopVoice: () => CC().Voice.stop(),
+      speak: t => { const V = CC().Voice; V.on = true; V.speak(t, persona(), {}); },
+      current: () => (S.game.history.length > 1 ? gameInfo() : null), games: () => Core.store.get('chess.games', [])
+    });
     newGame(true);
     const wrap = root.querySelector('.chess-wrap'); if (wrap) { wrap.classList.add('enter'); setTimeout(() => wrap.classList.remove('enter'), 1400); }
     requestAnimationFrame(() => S && syncTabs());
@@ -322,6 +336,7 @@
     if (S) {
       window.removeEventListener('resize', S.onResize);
       S.token++; AI.cancel(); Coach.cancel(); clearInterval(S.autoTimer); clearInterval(S.clockIv); clearInterval(S.typeIv); window.ChessCoaches && window.ChessCoaches.Voice.stop();
+      S.rv.destroy();
       if (S.unSet) S.unSet();
       if (S.unSocial) S.unSocial();
       if (S.unVoice) S.unVoice();
@@ -344,14 +359,16 @@
     const tab = coach ? 'coach' : k;
     if (S.mode === k) { if (S.tab !== tab) { S.tab = tab; syncTabs(); renderPanel(); S.stage.classList.toggle('hide', !S.coach); if (S.coach && !S.greeted) coachGreet(); } return; }
     S.token++; AI.cancel(); S.thinking = false; clearInterval(S.autoTimer); S.tut.auto = false;
+    if (S.mode === 'review') S.rv.leave();
     S.mode = k; S.tab = tab;
     S.stage.classList.toggle('hide', !S.coach);
     if (S.coach && !S.greeted) setTimeout(() => S && coachGreet(), 150);
     syncTabs();
-    S.root.classList.toggle('mode-tut', k === 'tutorial');
+    S.root.classList.toggle('mode-tut', k === 'tutorial'); S.root.classList.toggle('mode-review', k === 'review');
     if (k === 'play') { restorePlayBoard(); }
     else if (k === 'tutorial') { if (S.tut.op) tutSetStep(S.tut.step, false, true); else { resetBoard(new E.Game()); } }
     else if (k === 'online') { if (!S.online) restorePlayBoard(); }
+    else if (k === 'review') S.rv.enter();
     renderPanel();
   }
 
@@ -482,6 +499,7 @@
 
   function onDown(sq) {
     if (S.mode === 'tutorial') return tutDown(sq);
+    if (S.mode === 'review') return S.rv.onDown(sq);
     if (!humanTurn()) return null;
     if (S.sel != null && S.targets.has(sq)) return null;
     const p = S.game.pos.b[sq];
@@ -491,11 +509,13 @@
   }
   function onTap(sq) {
     if (S.mode === 'tutorial') return tutTap(sq);
+    if (S.mode === 'review') return S.rv.onTap(sq);
     if (!humanTurn()) return;
     if (S.sel != null && S.targets.has(sq)) attempt(S.sel, sq);
   }
   function onDrop(from, to) {
     if (S.mode === 'tutorial') return tutDrop(from, to);
+    if (S.mode === 'review') return S.rv.onDrop(from, to);
     if (!humanTurn()) return false;
     if (from !== to && S.targets.has(to)) { attempt(from, to); return true; }
     return false;
@@ -745,7 +765,27 @@
     if (S.coach) coachTalkMyMove(m, S.game.history[S.game.history.length - 1].san, posCopy.pos, prevSans);
   }
 
+  // ---------- partidas para análise ----------
+  function gameInfo(st) {
+    const o = S.online, so = Core.Social, me = S.humanColor, names = ['', ''];
+    names[me] = o && so && so.me ? so.me.name : Core.settings.name;
+    names[me ^ 1] = o ? o.oppName : S.coach ? persona().name : 'IA · ' + LV[S.level].name;
+    const res = st || (S.over ? S.lastSt : null);
+    return { d: Date.now(), names, me, result: res ? (res.winner === 0 ? '1-0' : res.winner === 1 ? '0-1' : '½-½') : '*', fen: S.game.startFen, moves: S.game.history.map(x => x.m) };
+  }
+  function saveGame(st) {
+    if (S.game.history.length < 2) return;
+    const g = gameInfo(st), list = Core.store.get('chess.games', []).filter(x => x.moves.join() !== g.moves.join());
+    list.unshift(g); Core.store.set('chess.games', list.slice(0, 12));
+  }
+  function reviewCurrent() {
+    if (S.game.history.length < 2) { Core.toast('Jogue alguns lances antes de analisar'); return; }
+    if (!S.over && S.clock) { Core.toast('Termine a partida com relógio antes de analisar'); return; }
+    const g = gameInfo(); setMode('review'); S.rv.start(g);
+  }
+
   function finish(st) {
+    S.lastSt = st; saveGame(st); const info = gameInfo(st);
     let title, msg, snd;
     const you = S.humanColor;
     if (st.kind === 'mate') {
@@ -765,15 +805,15 @@
     const online = !!S.online;
     if (online) { S.online.live = false; updateOnlineStatus(); }
     if (S.coach) { const t = coachSummaryText(); if (t) msg = msg + '\n\n' + t; const P = persona(), kind = st.winner === you ? 'win' : st.winner === -1 || st.winner == null ? 'draw' : 'lose'; coachSay({ text: CC().fill(P.end[kind], { nome: playerName() }) + (t ? ' ' + t.replace(/^Treinador: /, '') : ''), mood: kind === 'win' ? 'happy' : kind === 'lose' ? 'sad' : 'neutral', confetti: kind === 'win' }); }
-    Core.modal({ title, body: h('div', { style: { whiteSpace: 'pre-line' } }, msg), buttons: [{ text: 'Rever partida', cls: 'ghost', value: 'r' }, online ? { text: 'Voltar ao lobby', cls: 'primary', value: 'l' } : { text: 'Nova partida', cls: 'primary', value: 'n' }] })
-      .then(v => { if (!S) return; if (v === 'n') newGame(); else if (v === 'l') leaveOnline(false); });
+    Core.modal({ title, body: h('div', { style: { whiteSpace: 'pre-line' } }, msg), buttons: [{ text: '🔍 Analisar partida', cls: 'good', value: 'a' }, { text: 'Ver tabuleiro', cls: 'ghost', value: 'r' }, online ? { text: 'Voltar ao lobby', cls: 'primary', value: 'l' } : { text: 'Nova partida', cls: 'primary', value: 'n' }] })
+      .then(async v => { if (!S) return; if (v === 'n') newGame(); else if (v === 'l') leaveOnline(false); else if (v === 'a') { if (S.online) await leaveOnline(false); if (S) { setMode('review'); S.rv.start(info); } } });
   }
 
   // ---------- barras de jogador / status / lances ----------
   const NAMES = ['', 'P', 'N', 'B', 'R', 'Q', 'K'];
-  function capturedHtml(color) {
+  function capturedHtml(color, history) {
     // peças capturadas PELO jogador "color"
-    const hist = S.game.history.filter(x => x.color === color && x.cap);
+    const hist = (history || S.game.history).filter(x => x.color === color && x.cap);
     const order = { 5: 0, 4: 1, 3: 2, 2: 3, 1: 4 };
     const caps = hist.map(x => x.cap).sort((a, b) => order[a & 7] - order[b & 7]);
     return caps.map(p => `<span class="mini pc t${p & 7} ${(p >> 3) ? 'b' : 'w'}">${pieceSvg(p & 7)}</span>`).join('');
@@ -785,6 +825,7 @@
   }
   function updateBars() {
     if (!S || S.mode === 'tutorial') return;
+    if (S.mode === 'review') { S.rv.bars(); return; }
     const bottomColor = S.board.flipped ? 1 : 0, topColor = bottomColor ^ 1;
     const fill = (bar, color) => {
       const isYou = color === S.humanColor;
@@ -832,22 +873,23 @@
   // ---------- painéis ----------
   function renderPanel() {
     S.panel.innerHTML = '';
-    if (S.tab === 'style') panelStyle(); else if (S.mode === 'play') panelPlay(); else if (S.mode === 'tutorial') panelTutorial(); else panelOnline();
+    if (S.tab === 'style') panelStyle(); else if (S.mode === 'play') panelPlay(); else if (S.mode === 'tutorial') panelTutorial(); else if (S.mode === 'review') S.rv.panel(S.panel); else panelOnline();
     S.topBar.classList.toggle('hide', S.mode === 'tutorial'); S.botBar.classList.toggle('hide', S.mode === 'tutorial');
     renderTools();
-    if (S.mode === 'play' || S.mode === 'online') { updateBars(); updateMoves(); }
+    if (S.mode === 'play' || S.mode === 'online') { updateBars(); updateMoves(); } else if (S.mode === 'review') updateBars();
     updateStatus();
   }
   function renderTools() {
     const t = S.tools; if (!t) return;
     t.innerHTML = '';
+    if (S.mode === 'review') { t.classList.remove('hide'); S.rv.tools(t); return; }
     const show = S.mode === 'play' && !S.online;
     t.classList.toggle('hide', !show); if (!show) return;
     const tb = (ic, lab, fn, cls) => h('button', { class: 'ct ' + (cls || ''), title: lab, onclick: fn }, h('span', { class: 'ci' }, ic), h('small', null, lab));
     t.append(tb('＋', 'Nova', () => newGame()), tb('↶', 'Voltar', undo), tb('💡', 'Dica', hint), tb('⇅', 'Girar', () => { S.board.setFlipped(!S.board.flipped); updateBars(); }),
-      tb('🤝', 'Empate', offerDraw), tb('📋', 'PGN', copyPGN), tb('🏳', 'Desistir', resign, 'danger'));
+      tb('🤝', 'Empate', offerDraw), tb('🔍', 'Análise', () => reviewCurrent()), tb('📋', 'PGN', copyPGN), tb('🏳', 'Desistir', resign, 'danger'));
   }
-  function saveChess() { Core.store.set('chess', { level: S.level, color: S.colorPref, style: S.style, tc: S.tc, persona: S.persona, voice: S.voiceOn }); }
+  function saveChess() { Core.store.set('chess', { level: S.level, color: S.colorPref, style: S.style, tc: S.tc, persona: S.persona, voice: S.voiceOn, rvoice: S.rvVoice }); }
 
   function panelPlay() {
     const lv = LV[S.level];
